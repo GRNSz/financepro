@@ -6,40 +6,44 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
 
-/* ── DESIGN TOKENS ── */
+/* ── DESIGN TOKENS (Apple Liquid Glass) ── */
 :root {
   /* Colors */
-  --bg:          #0b0d12;
-  --surface:     #12151d;
-  --surface-2:   #181c26;
-  --surface-3:   #1f2333;
-  --border:      rgba(255,255,255,0.06);
-  --border-hover:rgba(255,255,255,0.13);
-  --text:        #e2e5f0;
-  --text-muted:  #7c849c;
-  --text-faint:  #41495e;
-  --accent:      #6366f1;
-  --accent-lt:   #818cf8;
-  --accent-glow: rgba(99,102,241,0.2);
+  --bg:          #080a0f;
+  --surface:     rgba(18, 23, 36, 0.65);
+  --surface-2:   rgba(26, 33, 50, 0.55);
+  --surface-3:   rgba(36, 46, 68, 0.6);
+  --border:      rgba(255, 255, 255, 0.08);
+  --border-hover:rgba(255, 255, 255, 0.18);
+  --text:        #f1f5f9;
+  --text-muted:  #94a3b8;
+  --text-faint:  #475569;
+  --accent:      #10b981;
+  --accent-lt:   #34d399;
+  --accent-glow: rgba(16, 185, 129, 0.2);
   --green:       #10b981;
   --red:         #f43f5e;
   --amber:       #f59e0b;
-  --purple:      #a855f7;
+  --purple:      #06b6d4;
+
+  /* Glassmorphism */
+  --glass-blur:   blur(18px) saturate(180%);
+  --glass-shadow: 0 16px 36px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 
   /* Radii */
-  --r-xs: 6px;
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
-  --r-xl: 20px;
+  --r-xs: 8px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 22px;
 
   /* Layout */
-  --sidebar-w:  248px;
-  --topbar-h:   60px;
+  --sidebar-w:  256px;
+  --topbar-h:   64px;
   --page-pad:   28px;
 
   /* Font */
-  --font: 'Inter', system-ui, sans-serif;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
 /* ── BASE ── */
@@ -1238,4 +1242,87 @@ select.input {
   .kpi-grid { grid-template-columns: 1fr; }
   .goals-grid { grid-template-columns: 1fr; }
   .accounts-grid { grid-template-columns: 1fr; }
+}
+
+/* ── TUTORIAL GRID ── */
+.tut-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 24px;
+  margin-top: 16px;
+}
+.tut-card {
+  display: flex !important;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 24px;
+  aspect-ratio: 1 / 1;
+  min-height: 260px;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+}
+.tut-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--accent);
+  box-shadow: 0 8px 16px var(--accent-glow);
+}
+.tut-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  justify-content: flex-start;
+}
+.tut-tag {
+  align-self: flex-start;
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 750;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+.tut-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+  line-height: 1.3;
+}
+.tut-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tut-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-lt);
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  transition: color 0.2s;
+}
+.tut-card:hover .tut-footer {
+  color: var(--text);
+}
+.tut-tip {
+  margin-top: 10px;
+  padding: 10px;
+  background: var(--surface-3);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  font-size: 11px;
 }

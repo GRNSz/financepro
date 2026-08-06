@@ -1,3 +1,16 @@
+import Chart from 'chart.js/auto';
+import { NotificationsListener } from 'capacitor-notifications-listener';
+import { jsPDF } from 'jspdf';
+import * as XLSX from 'xlsx';
+import { initDevLogger, setupDevConsolePanel } from './devLogs.js';
+
+if (typeof window !== 'undefined') {
+  window.Chart = Chart;
+  window.jsPDF = jsPDF;
+  window.XLSX = XLSX;
+  initDevLogger();
+}
+
 import { 
   S, 
   load, 
@@ -12,8 +25,13 @@ import {
   closeM, 
   periodState,
   initState,
-  setS
+  setS,
+  calendarState
 } from './state.js';
+
+import { hashPin, encryptData, decryptData } from './crypto.js';
+import { syncPassword } from './firebase.js';
+import { redirectToStripeCheckout, handleStripeReturn, openCancelSubscriptionModal, cancelStripeSubscription } from './stripe.js';
 
 import { 
   initFirebase, 
@@ -84,31 +102,174 @@ registerSyncCallback(() => {
   if (window.updateSyncStatusDot) window.updateSyncStatusDot();
 });
 
+let paywallCheckedThisSession = false;
+
+function checkPaywallAccess() {
+  if (paywallCheckedThisSession) return;
+  paywallCheckedThisSession = true;
+
+  const plan = S.subscription?.plan || 'free';
+  if (plan === 'free') {
+    let count = parseInt(localStorage.getItem('financepro_access_count') || '0', 10);
+    count += 1;
+    localStorage.setItem('financepro_access_count', count);
+    if (count % 3 === 0) {
+      openM('paywall-overlay');
+    }
+  }
+}
+
+export function checkSubscriptionExpirationWarning() {
+  const sub = S.subscription;
+  if (!sub || sub.plan === 'free' || !sub.expiresAt || sub.isLifetime) return;
+
+  const diffMs = sub.expiresAt - Date.now();
+  const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+
+  if (daysLeft > 0 && daysLeft <= 5) {
+    const warnedKey = `poupafy_exp_warned_${sub.plan}_${daysLeft}`;
+    const alreadyWarned = sessionStorage.getItem(warnedKey);
+    
+    if (!alreadyWarned) {
+      sessionStorage.setItem(warnedKey, 'true');
+      setTimeout(() => {
+        const toast = document.createElement('div');
+        toast.style.cssText = 'position:fixed;bottom:24px;left:24px;background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;padding:16px 20px;border-radius:14px;font-size:13px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,0.5);z-index:999999;animation:fadeup 0.4s ease;backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.2);display:flex;flex-direction:column;gap:8px;max-width:340px;';
+        toast.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>⚠️ <b>Aviso: Assinatura Vencendo!</b></span>
+            <button onclick="this.parentElement.parentElement.remove()" style="background:none;border:none;color:#fff;font-weight:bold;cursor:pointer;">✕</button>
+          </div>
+          <div style="font-size:12px;font-weight:500;line-height:1.4;">
+            Sua assinatura do plano <b>${sub.plan.toUpperCase()}</b> vence em <b>${daysLeft} ${daysLeft === 1 ? 'dia' : 'dias'}</b>. Renove agora para manter seus recursos premium ativos!
+          </div>
+          <button onclick="openM('paywall-overlay'); this.parentElement.remove();" style="background:#fff;color:#d97706;border:none;padding:6px 12px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;align-self:flex-start;margin-top:4px;">Renovar Agora 🚀</button>
+        `;
+        document.body.appendChild(toast);
+      }, 1200);
+    }
+  }
+}
+
 registerAuthCallback((user) => {
+  window.financeCurrentUser = user;
+  if (window.checkAdminView) window.checkAdminView();
   if (window.updateSyncStatusDot) window.updateSyncStatusDot();
   if (user) {
     processRecurringTransactions();
     updateUI();
-    
-    // Exibe automaticamente o paywall se o plano for grátis
-    const plan = S.subscription?.plan || 'free';
-    if (plan === 'free') {
-      openM('paywall-overlay');
-    }
+    // Processar retorno do Stripe APÓS autenticação — garante sincronização com Firestore
+    handleStripeReturn();
+    checkSubscriptionExpirationWarning();
   }
+  checkPaywallAccess();
   window.hideGlobalLoader?.();
 });
+
+function initBankNotificationListener() {
+  if (typeof window === 'undefined' || !window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+
+  NotificationsListener.isListening().then((res) => {
+    if (!res.value) {
+      // Opcional: Aqui poderíamos pedir permissão. Mas para ser menos intrusivo, podemos 
+      // deixar o usuário ativar manualmente nas configurações se avisarmos em alguma tela,
+      // ou apenas chamar:
+      NotificationsListener.requestPermission();
+    }
+  }).catch(e => console.log('Listener init error', e));
+
+  NotificationsListener.addListener('notificationReceivedEvent', (info) => {
+    const text = (info.text || info.title || '').toLowerCase();
+    
+    if (text.includes('aprovada') && (text.includes('compra') || text.includes('pagamento') || text.includes('transfer'))) {
+      const match = text.match(/r\$ ?(\d+[.,]\d{2})/i);
+      let valueStr = '';
+      let valNum = 0;
+      if (match) {
+        valueStr = ` no valor de R$ ${match[1]}`;
+        valNum = parseFloat(match[1].replace(',', '.'));
+      }
+
+      if (window.Swal) {
+        window.Swal.fire({
+          title: 'Transação Detectada!',
+          text: `Notamos uma compra aprovada${valueStr}. Deseja lançar no app agora?`,
+          icon: 'question',
+          showCancelButton: true,
+          confirmButtonText: 'Sim, lançar!',
+          cancelButtonText: 'Não'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            if (window.fillCatSelect) window.fillCatSelect(document.getElementById('tx-cat'), 'Despesa');
+            if (window.fillPaySelect) window.fillPaySelect(document.getElementById('tx-conta'));
+            openM('m-tx');
+            if (valNum > 0) document.getElementById('tx-val').value = valNum.toFixed(2);
+            if (window.setTxType) window.setTxType('Despesa');
+            else document.getElementById('tx-tipo').value = 'Despesa';
+            document.getElementById('tx-desc').value = info.title || 'Compra Automática';
+          }
+        });
+      } else {
+        if (confirm(`Notamos uma compra aprovada${valueStr}. Deseja lançar no app agora?`)) {
+          if (window.fillCatSelect) window.fillCatSelect(document.getElementById('tx-cat'), 'Despesa');
+          if (window.fillPaySelect) window.fillPaySelect(document.getElementById('tx-conta'));
+          openM('m-tx');
+          if (valNum > 0) document.getElementById('tx-val').value = valNum.toFixed(2);
+          if (window.setTxType) window.setTxType('Despesa');
+          else document.getElementById('tx-tipo').value = 'Despesa';
+          document.getElementById('tx-desc').value = info.title || 'Compra Automática';
+        }
+      }
+    }
+  });
+
+  NotificationsListener.startListening({ cacheNotifications: false }).catch(e => console.log(e));
+}
 
 document.addEventListener('DOMContentLoaded', function() {
   // 1. Synchronously load state from LocalStorage to prevent crashes
   load();
   processRecurringTransactions();
+  initBankNotificationListener();
 
   // 2. Configure Chart.js Defaults if present
   if (window.Chart) {
     window.Chart.defaults.color = '#7c849c';
     window.Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
   }
+
+  // 2b. Registro do PWA ServiceWorker & Instalação
+  if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+    navigator.serviceWorker.register('/sw.js')
+      .then(reg => console.log('PWA ServiceWorker registrado:', reg.scope))
+      .catch(err => console.warn('Erro ao registrar ServiceWorker:', err));
+  }
+
+  let deferredPrompt;
+  const btnInstallPWA = q('#btnInstallPWA');
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (btnInstallPWA) {
+      btnInstallPWA.style.display = 'inline-block';
+    }
+  });
+
+  btnInstallPWA?.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      if (btnInstallPWA) btnInstallPWA.style.display = 'none';
+    }
+    deferredPrompt = null;
+  });
+
+  // Seletor de meses da Projeção de Fluxo de Caixa
+  q('#projecaoMonths')?.addEventListener('change', () => {
+    if (window.renderProjecaoFluxoCaixa) window.renderProjecaoFluxoCaixa();
+  });
 
   // 3. Set date header in UI
   const dateEl = q('#tbDate');
@@ -137,17 +298,30 @@ document.addEventListener('DOMContentLoaded', function() {
     navigate('dashboard');
   });
 
+  setupDevConsolePanel();
+
   // Mobile menu sidebar toggle
   q('#menuBtn')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.toggle('open');
+    const sb = document.getElementById('sidebar');
+    const ov = document.getElementById('sidebar-overlay');
+    sb?.classList.toggle('open');
+    if (ov) ov.classList.toggle('open', sb?.classList.contains('open'));
+  });
+
+  // Close sidebar on overlay click (mobile viewports)
+  q('#sidebar-overlay')?.addEventListener('click', () => {
+    document.getElementById('sidebar')?.classList.remove('open');
+    document.getElementById('sidebar-overlay')?.classList.remove('open');
   });
 
   // Close sidebar on outside click (mobile viewports)
   document.addEventListener('click', (e) => {
     const sb = document.getElementById('sidebar');
     const menuBtn = q('#menuBtn');
-    if (window.innerWidth <= 768 && sb?.classList.contains('open') && !sb.contains(e.target) && e.target !== menuBtn) {
+    const ov = document.getElementById('sidebar-overlay');
+    if (window.innerWidth <= 768 && sb?.classList.contains('open') && !sb.contains(e.target) && e.target !== menuBtn && e.target !== ov) {
       sb.classList.remove('open');
+      if (ov) ov.classList.remove('open');
     }
   });
 
@@ -158,7 +332,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   qa('.mbd').forEach(el => {
     el.addEventListener('click', (e) => {
-      if (e.target === el) el.hidden = true;
+      if (e.target === el) closeM(el.id);
     });
   });
 
@@ -244,13 +418,59 @@ document.addEventListener('DOMContentLoaded', function() {
   q('#btnNewTx')?.addEventListener('click', openTxCreateModal);
   q('#btnNewTx2')?.addEventListener('click', openTxCreateModal);
 
-  q('#tx-tipo')?.addEventListener('change', () => {
-    const val = q('#tx-tipo').value;
-    fillCatSelect(q('#tx-cat'), val);
+  window.setTxType = function(type) {
+    const hiddenSelect = q('#tx-tipo');
+    if (hiddenSelect) hiddenSelect.value = type;
+    
+    const btnExp = q('#btnTypeExpense');
+    const btnInc = q('#btnTypeIncome');
+    const valInput = q('#tx-val');
+    
+    if (type === 'Despesa') {
+      if (btnExp) {
+        btnExp.style.background = 'rgba(239, 68, 68, 0.15)';
+        btnExp.style.borderColor = 'var(--rd)';
+        btnExp.style.color = 'var(--rd)';
+      }
+      if (btnInc) {
+        btnInc.style.background = 'transparent';
+        btnInc.style.borderColor = 'transparent';
+        btnInc.style.color = 'var(--tx2)';
+      }
+      if (valInput) valInput.style.color = 'var(--rd)';
+    } else {
+      if (btnInc) {
+        btnInc.style.background = 'rgba(16, 185, 129, 0.15)';
+        btnInc.style.borderColor = 'var(--gr)';
+        btnInc.style.color = 'var(--gr)';
+      }
+      if (btnExp) {
+        btnExp.style.background = 'transparent';
+        btnExp.style.borderColor = 'transparent';
+        btnExp.style.color = 'var(--tx2)';
+      }
+      if (valInput) valInput.style.color = 'var(--gr)';
+    }
+    
+    fillCatSelect(q('#tx-cat'), type);
     const statusEl = q('#tx-status');
     if (statusEl) {
-      statusEl.value = val === 'Receita' ? 'Recebido' : 'Pago';
+      statusEl.value = type === 'Receita' ? 'Recebido' : 'Pago';
     }
+    updateTxLivePreview();
+  };
+
+  window.setTxQuickDate = function(offset) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const iso = d.toISOString().split('T')[0];
+    const input = q('#tx-data');
+    if (input) input.value = iso;
+  };
+
+  q('#tx-tipo')?.addEventListener('change', () => {
+    const val = q('#tx-tipo').value;
+    window.setTxType(val);
   });
 
   q('#tx-is-installment')?.addEventListener('change', function() {
@@ -297,12 +517,266 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   });
 
+  q('#btnQuickAddCat')?.addEventListener('click', () => {
+    const txType = q('#tx-tipo')?.value || 'Despesa';
+    if (q('#cat-tipo')) q('#cat-tipo').value = txType === 'Receita' ? 'income' : 'expense';
+    openM('m-cat');
+  });
+
+  q('#tx-cat')?.addEventListener('change', function() {
+    if (this.value === '__NEW_CAT__') {
+      const txType = q('#tx-tipo')?.value || 'Despesa';
+      if (q('#cat-tipo')) q('#cat-tipo').value = txType === 'Receita' ? 'income' : 'expense';
+      openM('m-cat');
+      // Reseta para a primeira opção válida temporariamente até salvar
+      const opts = Array.from(this.options);
+      if (opts.length > 1) this.value = opts[0].value;
+    }
+  });
+
   ['#tx-val', '#tx-conta', '#tx-tipo', '#tx-cat', '#tx-status', '#tx-is-installment', '#tx-inst'].forEach(sel => {
     const el = q(sel);
     if (el) {
       el.addEventListener('input', updateTxLivePreview);
       el.addEventListener('change', updateTxLivePreview);
     }
+  });
+
+  // 📷 Função de Compressão Ultra-Leve em WebP (KBs mantendo nitidez de texto)
+  function compressImageToWebP(file, maxDimension = 1000, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+      if (!file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve({ dataUrl: e.target.result, sizeKb: Math.round(e.target.result.length / 1024) });
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          let width = img.width;
+          let height = img.height;
+
+          if (width > maxDimension || height > maxDimension) {
+            if (width > height) {
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
+            } else {
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let compressedDataUrl = canvas.toDataURL('image/webp', quality);
+          if (!compressedDataUrl.startsWith('data:image/webp')) {
+            compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          }
+
+          const sizeKb = Math.round((compressedDataUrl.length * 0.75) / 1024);
+          resolve({ dataUrl: compressedDataUrl, sizeKb, width, height });
+        };
+        img.onerror = reject;
+        img.src = e.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // 📷 Leitor de Comprovante por Foto / OCR com Tesseract.js (IA de leitura de pixels)
+  q('#btnScanReceipt')?.addEventListener('click', () => {
+    q('#tx-scan-file')?.click();
+  });
+
+  q('#tx-scan-file')?.addEventListener('change', async function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const btn = q('#btnScanReceipt');
+    if (btn) btn.textContent = '⚡ Otimizando imagem e extraindo dados por IA...';
+
+    try {
+      // 1. Comprime a imagem mantendo alta resolução e nitidez para OCR
+      const { dataUrl, sizeKb } = await compressImageToWebP(file, 1200, 0.85);
+
+      const receiptDataInput = q('#tx-receipt-data');
+      if (receiptDataInput) receiptDataInput.value = dataUrl;
+      const previewWrap = q('#tx-receipt-preview-wrap');
+      const previewImg = q('#tx-receipt-preview-img');
+      const receiptName = q('#tx-receipt-name');
+      if (previewWrap && previewImg) {
+        previewImg.src = dataUrl;
+        previewWrap.style.display = 'flex';
+        if (receiptName) receiptName.textContent = `Foto (${sizeKb} KB)`;
+      }
+
+      // 2. Importa e executa Tesseract OCR em Português
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('por');
+      const ret = await worker.recognize(dataUrl);
+      await worker.terminate();
+
+      const extractedText = ret.data.text || '';
+      console.log('📝 OCR Texto Extraído:', extractedText);
+
+      // 3. Parser Inteligente do Conteúdo Lido na Imagem
+      let val = '';
+      let dateIso = '';
+      let desc = '';
+      let location = '';
+      let tags = [];
+
+      // A) Extração do Valor (R$)
+      const valRegexes = [
+        /(?:valor|total|pago|recebido|líquido|bruto|r\$)\s*[:=]?\s*r?\$?\s*(\d+[.,]\d{2})/i,
+        /r\$\s*(\d+[.,]\d{2})/i,
+        /(\d+[.,]\d{2})/g
+      ];
+
+      for (const reg of valRegexes) {
+        const match = extractedText.match(reg);
+        if (match) {
+          if (Array.isArray(match) && !match[1]) {
+            const nums = match.map(v => parseFloat(v.replace('.', '').replace(',', '.'))).filter(n => !isNaN(n) && n > 0);
+            if (nums.length > 0) {
+              val = Math.max(...nums).toFixed(2);
+              break;
+            }
+          } else if (match[1]) {
+            val = match[1].replace(/\./g, '').replace(',', '.');
+            break;
+          }
+        }
+      }
+
+      // Fallback para nome do arquivo se não achar no texto
+      if (!val) {
+        const valMatchFile = file.name.match(/(?:R\$|R)?\s*(\d+[\.,]\d{2})/i);
+        if (valMatchFile) val = valMatchFile[1].replace(',', '.');
+      }
+
+      // B) Extração de Data (DD/MM/YYYY ou DD/MM/YY)
+      const dateMatch = extractedText.match(/(\d{2})[\/\.-](\d{2})[\/\.-](\d{4}|\d{2})/);
+      if (dateMatch) {
+        const d = dateMatch[1].padStart(2, '0');
+        const m = dateMatch[2].padStart(2, '0');
+        let y = dateMatch[3];
+        if (y.length === 2) y = '20' + y;
+        dateIso = `${y}-${m}-${d}`;
+      }
+
+      // C) Reconhecimento de Tipo, Estabelecimento e Tags
+      const textUpper = (extractedText + ' ' + file.name).toUpperCase();
+
+      if (textUpper.includes('PIX')) {
+        desc = 'Pagamento Pix';
+        tags.push('#pix');
+      } else if (textUpper.includes('CARREFOUR') || textUpper.includes('MERCADO') || textUpper.includes('SUPERMERCADO') || textUpper.includes('EXTRA') || textUpper.includes('ASSAI') || textUpper.includes('ATACADAO')) {
+        desc = 'Supermercado';
+        location = 'Supermercado';
+        tags.push('#mercado');
+      } else if (textUpper.includes('POSTO') || textUpper.includes('SHELL') || textUpper.includes('IPIRANGA') || textUpper.includes('PETROBRAS') || textUpper.includes('GASOLINA')) {
+        desc = 'Combustível';
+        location = 'Posto de Gasolina';
+        tags.push('#combustivel');
+      } else if (textUpper.includes('IFOOD') || textUpper.includes('UBER EATS') || textUpper.includes('RESTAURANTE') || textUpper.includes('LANCHONETE')) {
+        desc = 'Alimentação / Refeição';
+        location = 'Restaurante';
+        tags.push('#ifood', '#alimentacao');
+      } else if (textUpper.includes('FARMACIA') || textUpper.includes('DROGARIA') || textUpper.includes('DROGASIL') || textUpper.includes('PAGUE MENOS')) {
+        desc = 'Farmácia';
+        location = 'Farmácia';
+        tags.push('#saude', '#farmacia');
+      } else if (textUpper.includes('UBER') || textUpper.includes('99') || textUpper.includes('TAXI')) {
+        desc = 'Corrida Uber / 99';
+        location = 'Uber';
+        tags.push('#transporte');
+      } else {
+        const lines = extractedText.split('\n').map(l => l.trim()).filter(l => l.length > 3 && !l.includes('HTTP'));
+        if (lines.length > 0) {
+          desc = lines[0].substring(0, 30);
+          location = lines[0].substring(0, 25);
+        } else {
+          desc = 'Comprovante Pagamento';
+        }
+        tags.push('#comprovante');
+      }
+
+      // D) Preenchimento nos campos do formulário
+      const valInput = q('#tx-val');
+      if (valInput && val) valInput.value = val;
+
+      const descInput = q('#tx-desc');
+      if (descInput) descInput.value = desc;
+
+      const locInput = q('#tx-location');
+      if (locInput && location) locInput.value = location;
+
+      const dateInput = q('#tx-data');
+      if (dateInput && dateIso) dateInput.value = dateIso;
+
+      const tagsInput = q('#tx-tags');
+      if (tagsInput && tags.length > 0) {
+        tagsInput.value = tags.join(' ');
+      }
+
+      if (btn) btn.textContent = `✨ Conteúdo lido com sucesso! (${sizeKb} KB)`;
+      setTimeout(() => {
+        if (btn) btn.textContent = '📷 Ler Comprovante por Foto (Preenchimento IA)';
+      }, 4000);
+    } catch (err) {
+      console.error('Erro ao ler comprovante via OCR:', err);
+      if (btn) btn.textContent = '📷 Ler Comprovante por Foto (Preenchimento IA)';
+    }
+  });
+
+  // 📎 Anexo manual de comprovante
+  q('#btnAttachReceipt')?.addEventListener('click', () => {
+    q('#tx-receipt-input')?.click();
+  });
+
+  q('#tx-receipt-input')?.addEventListener('change', async function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    try {
+      const { dataUrl, sizeKb } = await compressImageToWebP(file);
+      const receiptDataInput = q('#tx-receipt-data');
+      if (receiptDataInput) receiptDataInput.value = dataUrl;
+      const previewWrap = q('#tx-receipt-preview-wrap');
+      const previewImg = q('#tx-receipt-preview-img');
+      const receiptName = q('#tx-receipt-name');
+      if (previewWrap && previewImg) {
+        previewImg.src = dataUrl;
+        previewWrap.style.display = 'flex';
+        if (receiptName) receiptName.textContent = `Foto (${sizeKb} KB)`;
+      }
+    } catch (err) {
+      console.error('Erro ao comprimir anexo:', err);
+    }
+  });
+
+  q('#btnRemoveReceipt')?.addEventListener('click', () => {
+    const receiptDataInput = q('#tx-receipt-data');
+    if (receiptDataInput) receiptDataInput.value = '';
+    const previewWrap = q('#tx-receipt-preview-wrap');
+    if (previewWrap) previewWrap.style.display = 'none';
+    const receiptName = q('#tx-receipt-name');
+    if (receiptName) receiptName.textContent = 'Sem foto';
+    const fileInput = q('#tx-receipt-input');
+    if (fileInput) fileInput.value = '';
   });
 
   // Transaction form submit
@@ -321,6 +795,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // Tags Extraction
     const tagsVal = q('#tx-tags')?.value.trim() || '';
     const tags = tagsVal ? tagsVal.split(/\s+/).map(t => t.startsWith('#') ? t : '#' + t) : [];
+
+    const location = q('#tx-location')?.value.trim() || '';
+    const receiptData = q('#tx-receipt-data')?.value || null;
 
     const desc = q('#tx-desc').value.trim();
     const catId = q('#tx-cat').value;
@@ -351,6 +828,8 @@ document.addEventListener('DOMContentLoaded', function() {
         t.currency = currency;
         t.rate = rate;
         t.tags = tags;
+        t.location = location;
+        t.receiptData = receiptData;
         t.catId = catId;
         t.payId = payId;
         t.data = data;
@@ -379,12 +858,14 @@ document.addEventListener('DOMContentLoaded', function() {
           S.transactions.unshift({
             id: uid(),
             tipo,
-            desc,
+            desc: `${desc} (${i}/${inst})`,
             val: splitVal,
             origVal: splitOrigVal,
             currency,
             rate,
             tags,
+            location,
+            receiptData,
             catId,
             payId,
             data: parts,
@@ -408,6 +889,8 @@ document.addEventListener('DOMContentLoaded', function() {
           currency,
           rate,
           tags,
+          location,
+          receiptData,
           catId,
           payId,
           data,
@@ -502,8 +985,10 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     } else {
       const plan = S.subscription?.plan || 'free';
-      if (plan === 'free' && S.accounts.length >= 1) {
-        alert('O plano Grátis é limitado a 1 conta bancária. Escolha o plano Plus ou Pro para adicionar contas ilimitadas!');
+      const maxAccounts = plan === 'pro' ? 5 : (plan === 'plus' ? 2 : 1);
+      if (S.accounts.length >= maxAccounts) {
+        const planName = plan === 'pro' ? 'Pro (máximo 5 contas)' : (plan === 'plus' ? 'Plus (máximo 2 contas)' : 'Grátis (máximo 1 conta)');
+        alert(`Seu plano ${planName} atingiu o limite de ${maxAccounts} conta(s) bancária(s). Faça upgrade para aumentar seu limite!`);
         openM('paywall-overlay');
         return;
       }
@@ -718,12 +1203,22 @@ document.addEventListener('DOMContentLoaded', function() {
     const ico = q('#cat-ico').value.trim() || '📌';
     const cor = q('#cat-cor').value;
     
-    S.categories.push({ id: 'cc_' + uid(), name: nome, type: tipo, icon: ico, color: cor });
+    const newCatId = 'cc_' + uid();
+    S.categories.push({ id: newCatId, name: nome, type: tipo, icon: ico, color: cor });
     save();
     closeM('m-cat');
     setActiveCT(tipo);
     qa('.ctab').forEach(t => t.classList.toggle('on', t.dataset.ct === tipo));
     renderCatGrid();
+
+    // Se o modal de lançamento estiver visível, atualiza o dropdown e seleciona a nova categoria criada
+    const txCatSelect = q('#tx-cat');
+    const txModal = q('#m-tx');
+    if (txCatSelect && txModal && !txModal.hidden) {
+      const currentTxType = q('#tx-tipo')?.value || 'Despesa';
+      fillCatSelect(txCatSelect, currentTxType);
+      txCatSelect.value = newCatId;
+    }
   });
 
   qa('.ctab').forEach(tab => {
@@ -778,17 +1273,58 @@ document.addEventListener('DOMContentLoaded', function() {
 
   q('#f-saving')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    const val = parseFloat(q('#sv-val').value) || 0;
+    const data = q('#sv-data').value;
+    const desc = q('#sv-desc').value.trim();
+
     S.savings.push({
       id: uid(),
-      val: parseFloat(q('#sv-val').value) || 0,
-      data: q('#sv-data').value,
-      desc: q('#sv-desc').value.trim()
+      val: val,
+      data: data,
+      desc: desc
     });
     
     save();
     closeM('m-saving');
     renderGuardado();
     renderDashboard();
+
+    if (val > 0) {
+      if (window.Swal) {
+        window.Swal.fire({
+          title: 'Lançar Despesa?',
+          text: `Deseja lançar essa reserva de R$ ${val.toFixed(2)} como uma despesa em seus Lançamentos?`,
+          icon: 'question',
+          showCancelButton: true,
+          confirmButtonText: 'Sim',
+          cancelButtonText: 'Não'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            if (window.fillCatSelect) window.fillCatSelect(q('#tx-cat'), 'Despesa');
+            if (window.fillPaySelect) window.fillPaySelect(q('#tx-conta'));
+            openM('m-tx');
+            if (window.setTxType) window.setTxType('Despesa');
+            else if (q('#tx-tipo')) q('#tx-tipo').value = 'Despesa';
+            if (q('#tx-val')) q('#tx-val').value = val.toFixed(2);
+            if (q('#tx-data')) q('#tx-data').value = data;
+            if (q('#tx-desc')) q('#tx-desc').value = 'Dinheiro Guardado' + (desc ? ` - ${desc}` : '');
+            if (q('#tx-status')) q('#tx-status').value = 'Pago';
+          }
+        });
+      } else {
+        if (confirm(`Deseja lançar essa reserva de R$ ${val.toFixed(2)} como uma despesa em seus Lançamentos?`)) {
+          if (window.fillCatSelect) window.fillCatSelect(q('#tx-cat'), 'Despesa');
+          if (window.fillPaySelect) window.fillPaySelect(q('#tx-conta'));
+          openM('m-tx');
+          if (window.setTxType) window.setTxType('Despesa');
+          else if (q('#tx-tipo')) q('#tx-tipo').value = 'Despesa';
+          if (q('#tx-val')) q('#tx-val').value = val.toFixed(2);
+          if (q('#tx-data')) q('#tx-data').value = data;
+          if (q('#tx-desc')) q('#tx-desc').value = 'Dinheiro Guardado' + (desc ? ` - ${desc}` : '');
+          if (q('#tx-status')) q('#tx-status').value = 'Pago';
+        }
+      }
+    }
   });
 
   // 17. Backup & Restore / Excel & OFX Importer
@@ -820,7 +1356,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const u = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = u;
-    a.download = 'financeos-backup-' + isoToday() + '.json';
+    a.download = 'financepro-backup-' + isoToday() + '.json';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -859,6 +1395,79 @@ document.addEventListener('DOMContentLoaded', function() {
     r.readAsText(e.target.files[0]);
   });
 
+  q('#f-suporte-ticket')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const subject = q('#support-subject-input').value.trim();
+    const category = q('#support-category-input').value;
+    const message = q('#support-message-input').value.trim();
+    const attachLogs = q('#support-attach-logs').checked;
+    
+    const name = q('#support-name-input')?.value.trim() || 'Usuário Local';
+    const email = q('#support-email-input')?.value.trim() || 'local@financepro.app';
+    
+    let logsText = '';
+    if (attachLogs && window.devLogs) {
+      logsText = window.devLogs.map(l => `[${l.time}] [${l.type.toUpperCase()}] ${l.msg}`).join('\n');
+    }
+    
+    const ticketId = 'tk_' + uid();
+    const newTicket = {
+      id: ticketId,
+      name,
+      email,
+      subject,
+      category,
+      message,
+      logs: logsText,
+      date: new Date().toLocaleDateString('pt-BR'),
+      status: 'Enviado'
+    };
+    
+    if (!Array.isArray(S.supportTickets)) {
+      S.supportTickets = [];
+    }
+    S.supportTickets.unshift(newTicket);
+    save();
+    
+    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'suporte@financepro.app';
+    const emailSubject = `[FinancePro Suporte] [${category.toUpperCase()}] ${subject}`;
+    
+    let emailBody = `Olá, gostaria de abrir um chamado de suporte.\n\n`;
+    emailBody += `=== DETALHES DO CHAMADO ===\n`;
+    emailBody += `ID: ${ticketId}\n`;
+    emailBody += `Data: ${newTicket.date}\n`;
+    emailBody += `Nome: ${name}\n`;
+    emailBody += `E-mail: ${email}\n`;
+    emailBody += `Categoria: ${category}\n`;
+    emailBody += `Assunto: ${subject}\n\n`;
+    emailBody += `Mensagem:\n${message}\n\n`;
+    
+    if (attachLogs && logsText) {
+      emailBody += `=== LOGS DO SISTEMA ===\n`;
+      emailBody += `${logsText}\n`;
+    }
+    
+    const mailtoUrl = `mailto:${supportEmail}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+    
+    window.open(mailtoUrl, '_blank');
+    
+    const statusMsg = q('#support-status-msg');
+    if (statusMsg) {
+      statusMsg.innerHTML = `<span style="color:#10b981">Chamado criado! Caso seu app de e-mail não abra, envie para ${supportEmail}.</span>`;
+      setTimeout(() => {
+        statusMsg.innerHTML = '';
+      }, 6000);
+    }
+    
+    q('#support-subject-input').value = '';
+    q('#support-message-input').value = '';
+    q('#support-attach-logs').checked = false;
+    
+    if (window.renderSuporte) {
+      window.renderSuporte();
+    }
+  });
+
   // Drag and drop spreadsheet/OFX import zones
   // 1. General Import Card
   const generalDropZone = q('#drop-zone');
@@ -886,65 +1495,51 @@ document.addEventListener('DOMContentLoaded', function() {
     if (file) handleImportFile(file);
   });
 
-  // 2. Banco Inter Import Card
-  const interDropZone = q('#dropZone');
-  const interFileInput = q('#bankFile');
 
-  interDropZone?.addEventListener('click', () => interFileInput?.click());
-  interDropZone?.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    interDropZone.style.borderColor = 'var(--ac)';
-  });
-  interDropZone?.addEventListener('dragleave', () => {
-    interDropZone.style.borderColor = '';
-  });
-  interDropZone?.addEventListener('drop', (e) => {
-    e.preventDefault();
-    interDropZone.style.borderColor = '';
-    const file = e.dataTransfer.files[0];
-    if (file) handleImportFile(file);
-  });
-  interFileInput?.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (file) handleImportFile(file);
-  });
 
   q('#btnConfirmImport')?.addEventListener('click', saveImportedTransactions);
   q('#btnCancelImport')?.addEventListener('click', () => {
     if (generalFileInput) generalFileInput.value = '';
     const previewArea = q('#import-preview-area');
     if (previewArea) previewArea.style.display = 'none';
+    closeM('m-import-extrato');
   });
+  q('#btnOpenImportExtrato')?.addEventListener('click', () => openM('m-import-extrato'));
 
   // 18. Theme Manager (Light/Dark and Premium Themes)
   function applyTheme(theme) {
     document.body.classList.remove('light', 'midnight', 'forest', 'sakura', 'cyberpunk');
-    const toggleBtn = q('#themeToggle');
     
+    let icon = '🌙';
     if (theme === 'light') {
       document.body.classList.add('light');
-      if (toggleBtn) toggleBtn.textContent = '☀️';
+      icon = '☀️';
       if (window.Chart) window.Chart.defaults.color = '#475569';
     } else if (theme === 'midnight') {
       document.body.classList.add('midnight');
-      if (toggleBtn) toggleBtn.textContent = '🌌';
+      icon = '🌌';
       if (window.Chart) window.Chart.defaults.color = '#94a3b8';
     } else if (theme === 'forest') {
       document.body.classList.add('forest');
-      if (toggleBtn) toggleBtn.textContent = '🌲';
+      icon = '🌲';
       if (window.Chart) window.Chart.defaults.color = '#a7f3d0';
     } else if (theme === 'sakura') {
       document.body.classList.add('sakura');
-      if (toggleBtn) toggleBtn.textContent = '🌸';
+      icon = '🌸';
       if (window.Chart) window.Chart.defaults.color = '#be123c';
     } else if (theme === 'cyberpunk') {
       document.body.classList.add('cyberpunk');
-      if (toggleBtn) toggleBtn.textContent = '⚡';
+      icon = '⚡';
       if (window.Chart) window.Chart.defaults.color = '#9b9bbd';
     } else { // default dark
-      if (toggleBtn) toggleBtn.textContent = '🌙';
+      icon = '🌙';
       if (window.Chart) window.Chart.defaults.color = '#7c849c';
     }
+
+    const sbIcon = q('#themeToggleSidebar .ni');
+    if (sbIcon) sbIcon.textContent = icon;
+    const ttBtn = q('#themeToggle');
+    if (ttBtn) ttBtn.textContent = icon;
     
     updateThemeButtonsUI(theme);
     
@@ -965,14 +1560,16 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  q('#themeToggle')?.addEventListener('click', () => {
-    const themes = ['dark', 'light', 'midnight', 'forest', 'sakura', 'cyberpunk'];
-    const currentTheme = localStorage.getItem('theme') || 'dark';
-    let nextIdx = themes.indexOf(currentTheme) + 1;
-    if (nextIdx >= themes.length) nextIdx = 0;
-    const newTheme = themes[nextIdx];
-    localStorage.setItem('theme', newTheme);
-    applyTheme(newTheme);
+  qa('#themeToggle, #themeToggleSidebar').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const themes = ['dark', 'light', 'midnight', 'forest', 'sakura', 'cyberpunk'];
+      const currentTheme = localStorage.getItem('theme') || 'dark';
+      let nextIdx = themes.indexOf(currentTheme) + 1;
+      if (nextIdx >= themes.length) nextIdx = 0;
+      const newTheme = themes[nextIdx];
+      localStorage.setItem('theme', newTheme);
+      applyTheme(newTheme);
+    });
   });
 
   // Attach configuration theme buttons listeners
@@ -1020,21 +1617,63 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   q('#calPrevBtn')?.addEventListener('click', () => {
-    periodState.currentMonth--;
-    if (periodState.currentMonth < 0) {
-      periodState.currentMonth = 11;
-      periodState.currentYear--;
+    calendarState.currentMonth--;
+    if (calendarState.currentMonth < 0) {
+      calendarState.currentMonth = 11;
+      calendarState.currentYear--;
     }
     renderCalendar();
   });
 
   q('#calNextBtn')?.addEventListener('click', () => {
-    periodState.currentMonth++;
-    if (periodState.currentMonth > 11) {
-      periodState.currentMonth = 0;
-      periodState.currentYear++;
+    calendarState.currentMonth++;
+    if (calendarState.currentMonth > 11) {
+      calendarState.currentMonth = 0;
+      calendarState.currentYear++;
     }
     renderCalendar();
+  });
+
+  // Exportar para Google Agenda / Outlook / Apple Agenda via .ics
+  q('#btnExportICS')?.addEventListener('click', () => {
+    let icsContent = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PoupaFy//Controle Financeiro//PT\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:PoupaFy - Lançamentos e Contas\r\n";
+
+    const txs = S.transactions || [];
+    if (txs.length === 0) {
+      alert("Nenhum lançamento encontrado para exportar para o Google Agenda.");
+      return;
+    }
+
+    txs.forEach(t => {
+      if (!t.data) return;
+      const cleanDate = t.data.replace(/-/g, '');
+      const uidStr = `poupafy-${t.id || Math.random().toString(36).substring(2)}`;
+      const summary = `${t.tipo === 'Receita' ? '🟢' : '🔴'} ${t.desc} (${fmt(t.val)})`;
+      const description = `Lançamento PoupaFy: ${t.tipo} de ${fmt(t.val)} - Status: ${t.status || 'Pendente'}`;
+
+      icsContent += "BEGIN:VEVENT\r\n";
+      icsContent += `UID:${uidStr}\r\n`;
+      icsContent += `DTSTART;VALUE=DATE:${cleanDate}\r\n`;
+      icsContent += `DTEND;VALUE=DATE:${cleanDate}\r\n`;
+      icsContent += `SUMMARY:${summary}\r\n`;
+      icsContent += `DESCRIPTION:${description}\r\n`;
+      icsContent += "STATUS:CONFIRMED\r\n";
+      icsContent += "END:VEVENT\r\n";
+    });
+
+    icsContent += "END:VCALENDAR\r\n";
+
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `poupafy-google-agenda-${new Date().toISOString().substring(0, 10)}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    alert("📅 Arquivo da Agenda (.ics) gerado com sucesso!\n\nNo Google Agenda (calendar.google.com):\n1. Clique na engrenagem ⚙️ (Configurações)\n2. Acesse 'Importar e Exportar'\n3. Selecione este arquivo para sincronizar todas as suas contas!");
   });
 
   q('#wPrev')?.addEventListener('click', () => {
@@ -1084,108 +1723,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   updatePeriodLabel();
 
-  // 21. Banco Inter sync simulation
-  q('#btnSyncInter')?.addEventListener('click', () => openM('m-inter-sync'));
 
-  q('#f-inter-sync')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    q('#f-inter-sync').style.display = 'none';
-    const progArea = q('#inter-sync-progress');
-    if (progArea) progArea.style.display = 'flex';
-    
-    const statusText = q('#inter-sync-status');
-    const progressBar = q('#inter-sync-bar');
-    
-    const steps = [
-      { pct: 20, status: 'Estabelecendo handshake TLS mútuo (mTLS)...', delay: 800 },
-      { pct: 50, status: 'Autenticando e gerando Token OAuth...', delay: 700 },
-      { pct: 85, status: 'Consultando extrato via API de Contas Correntes Inter...', delay: 1200 },
-      { pct: 100, status: 'Importação e reconciliação concluídas!', delay: 600 }
-    ];
-    
-    let currentStep = 0;
-    
-    function runSyncStep() {
-      if (currentStep < steps.length) {
-        const step = steps[currentStep];
-        if (progressBar) progressBar.style.width = step.pct + '%';
-        if (statusText) statusText.textContent = step.status;
-        currentStep++;
-        setTimeout(runSyncStep, step.delay);
-      } else {
-        closeM('m-inter-sync');
-        q('#f-inter-sync').style.display = 'flex';
-        if (progArea) progArea.style.display = 'none';
-        if (progressBar) progressBar.style.width = '0%';
-        
-        const tgtAcc = S.accounts.find(a => a.name.toLowerCase().includes('inter')) || S.accounts[0];
-        if (!tgtAcc) {
-          alert('Por favor, crie uma conta bancária primeiro.');
-          return;
-        }
-        
-        const importedTxs = [
-          {
-            id: uid(),
-            tipo: 'Receita',
-            desc: 'Pix Recebido - Banco Inter',
-            val: 180.00,
-            catId: 'c_outr',
-            payId: tgtAcc.id,
-            data: isoToday(),
-            status: 'Recebido',
-            inst: null,
-            total: null
-          },
-          {
-            id: uid(),
-            tipo: 'Despesa',
-            desc: 'Inter Mall Cashback',
-            val: 14.90,
-            catId: 'c_comp',
-            payId: tgtAcc.id,
-            data: isoToday(),
-            status: 'Recebido',
-            inst: null,
-            total: null
-          },
-          {
-            id: uid(),
-            tipo: 'Despesa',
-            desc: 'Assinatura Inter Pass',
-            val: 19.90,
-            catId: 'c_fixa',
-            payId: tgtAcc.id,
-            data: isoToday(),
-            status: 'Pago',
-            inst: null,
-            total: null
-          }
-        ];
-        
-        let addedCount = 0;
-        importedTxs.forEach(tx => {
-          const isDup = S.transactions.some(t => t.desc === tx.desc && t.val === tx.val && t.data === tx.data);
-          if (!isDup) {
-            S.transactions.unshift(tx);
-            tgtAcc.balance += (tx.tipo === 'Receita' ? tx.val : -tx.val);
-            addedCount++;
-          }
-        });
-        
-        if (addedCount > 0) {
-          save();
-          if (activePage === 'lancamentos') applyFilters();
-          renderDashboard();
-          alert(`Sincronização concluída com sucesso!\n${addedCount} novas transações importadas para a conta "${tgtAcc.name}".`);
-        } else {
-          alert('Sincronização realizada com sucesso. Nenhuma nova transação encontrada.');
-        }
-      }
-    }
-    
-    setTimeout(runSyncStep, 100);
-  });
 
   // 22. App reset
   q('#btnReset')?.addEventListener('click', () => {
@@ -1195,7 +1733,12 @@ document.addEventListener('DOMContentLoaded', function() {
       save();
       
       if (db && currentUser && !currentUser.isAnonymous) {
-        db.collection('users').doc(currentUser.uid).set(cleanState)
+        const resetPromise = syncPassword
+          ? encryptData(JSON.stringify(cleanState), syncPassword)
+              .then(encrypted => db.collection('users').doc(currentUser.uid).set(encrypted))
+          : db.collection('users').doc(currentUser.uid).set(cleanState);
+          
+        resetPromise
           .then(() => {
             localStorage.clear();
             window.location.reload();
@@ -1285,14 +1828,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
   const aiKeyInput = q('#ai-api-key-input');
   if (aiKeyInput) {
-    aiKeyInput.value = localStorage.getItem('financeos_ai_api_key') || '';
+    aiKeyInput.value = localStorage.getItem('financepro_ai_api_key') || localStorage.getItem('financeos_ai_api_key') || '';
   }
 
   q('#btnSaveAIKey')?.addEventListener('click', async () => {
     const key = q('#ai-api-key-input').value.trim();
     if (key) {
-      localStorage.setItem('financeos_ai_api_key', key);
+      localStorage.setItem('financepro_ai_api_key', key);
     } else {
+      localStorage.removeItem('financepro_ai_api_key');
       localStorage.removeItem('financeos_ai_api_key');
     }
     
@@ -1312,6 +1856,137 @@ document.addEventListener('DOMContentLoaded', function() {
       alert('Chave de API salva no navegador com sucesso!');
     }
   });
+
+  // ─── NGROK REMOTE ACCESS TUNNEL ─────────────────────────────────────────────
+  const btnToggleNgrok = q('#btnToggleNgrok');
+  const btnCopyNgrokUrl = q('#btnCopyNgrokUrl');
+  const ngrokStatusDesc = q('#ngrok-status-desc');
+  const ngrokUrlContainer = q('#ngrok-url-container');
+  const ngrokUrlInput = q('#ngrok-url-input');
+
+  const isCapacitor = !!window.Capacitor && window.Capacitor.isNative;
+  if (isCapacitor) {
+    const ngrokCard = btnToggleNgrok?.closest('.card');
+    if (ngrokCard) {
+      ngrokCard.style.display = 'none';
+    }
+  }
+
+  let ngrokActive = false;
+
+  async function updateNgrokStatus() {
+    try {
+      const res = await fetch('/api/tunnel');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.active && data.url) {
+          ngrokActive = true;
+          if (btnToggleNgrok) {
+            btnToggleNgrok.textContent = 'Parar Túnel';
+            btnToggleNgrok.className = 'brd sm';
+          }
+          if (ngrokStatusDesc) {
+            ngrokStatusDesc.innerHTML = `<span style="color:var(--gr); font-weight:bold;">● Ativo e acessível publicamente</span>`;
+          }
+          if (ngrokUrlContainer) ngrokUrlContainer.style.display = 'block';
+          if (ngrokUrlInput) ngrokUrlInput.value = data.url;
+        } else {
+          ngrokActive = false;
+          if (btnToggleNgrok) {
+            btnToggleNgrok.textContent = 'Iniciar Túnel';
+            btnToggleNgrok.className = 'bp sm';
+          }
+          if (ngrokStatusDesc) {
+            ngrokStatusDesc.textContent = 'O túnel está inativo no momento.';
+          }
+          if (ngrokUrlContainer) ngrokUrlContainer.style.display = 'none';
+          if (ngrokUrlInput) ngrokUrlInput.value = '';
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao consultar status do túnel ngrok:', err);
+    }
+  }
+
+  btnToggleNgrok?.addEventListener('click', async () => {
+    btnToggleNgrok.disabled = true;
+    const originalText = btnToggleNgrok.textContent;
+    btnToggleNgrok.textContent = ngrokActive ? 'Parando...' : 'Iniciando...';
+
+    try {
+      const res = await fetch('/api/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: ngrokActive ? 'stop' : 'start' })
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (!ngrokActive) {
+          alert('Túnel ngrok criado com sucesso! Sua aplicação agora está visível publicamente.');
+        } else {
+          alert('Túnel ngrok encerrado.');
+        }
+        await updateNgrokStatus();
+      } else {
+        alert('Erro ao gerenciar o túnel ngrok: ' + (data.error || 'Erro desconhecido'));
+        btnToggleNgrok.textContent = originalText;
+      }
+    } catch (err) {
+      alert('Falha na comunicação com o servidor local.');
+      btnToggleNgrok.textContent = originalText;
+    } finally {
+      btnToggleNgrok.disabled = false;
+    }
+  });
+
+  btnCopyNgrokUrl?.addEventListener('click', () => {
+    if (ngrokUrlInput && ngrokUrlInput.value) {
+      navigator.clipboard.writeText(ngrokUrlInput.value)
+        .then(() => alert('URL copiada para a área de transferência!'))
+        .catch(err => alert('Falha ao copiar: ' + err));
+    }
+  });
+
+  const btnSaveNgrokToken = q('#btnSaveNgrokToken');
+  const ngrokTokenInput = q('#ngrok-token-input');
+
+  if (ngrokTokenInput) {
+    ngrokTokenInput.value = localStorage.getItem('financepro_ngrok_authtoken') || '';
+  }
+
+  btnSaveNgrokToken?.addEventListener('click', async () => {
+    const token = ngrokTokenInput.value.trim();
+    if (!token) {
+      alert('Por favor, insira um token válido.');
+      return;
+    }
+
+    btnSaveNgrokToken.disabled = true;
+    btnSaveNgrokToken.textContent = 'Salvando...';
+
+    try {
+      const res = await fetch('/api/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set-token', token })
+      });
+      const data = await res.json();
+      if (data.success) {
+        localStorage.setItem('financepro_ngrok_authtoken', token);
+        alert('Authtoken do ngrok configurado com sucesso no sistema local!');
+      } else {
+        alert('Erro ao salvar token: ' + (data.error || 'Erro desconhecido'));
+      }
+    } catch (err) {
+      alert('Falha na comunicação com o servidor local.');
+    } finally {
+      btnSaveNgrokToken.disabled = false;
+      btnSaveNgrokToken.textContent = 'Salvar';
+    }
+  });
+
+  // Consultar status ao inicializar
+  updateNgrokStatus();
 
   // 26. Calculator DSR options toggle
   q('#he-has-dsr')?.addEventListener('change', function() {
@@ -1433,7 +2108,7 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // Cloud Sync Actions
-  q('#btnForceUploadCloud')?.addEventListener('click', () => {
+  q('#btnForceUploadCloud')?.addEventListener('click', async () => {
     if (!db || !currentUser || currentUser.isAnonymous) {
       alert('Você não está conectado a uma conta na nuvem.');
       return;
@@ -1442,17 +2117,19 @@ document.addEventListener('DOMContentLoaded', function() {
       const btn = q('#btnForceUploadCloud');
       if (btn) btn.disabled = true;
       
-      db.collection('users').doc(currentUser.uid).set(S)
-        .then(() => {
-          alert('Dados locais enviados para a nuvem com sucesso!');
-        })
-        .catch(err => {
-          console.error('Erro ao enviar dados para a nuvem:', err);
-          alert('Erro ao enviar dados: ' + err.message);
-        })
-        .finally(() => {
-          if (btn) btn.disabled = false;
-        });
+      try {
+        const dataToSave = syncPassword 
+          ? await encryptData(JSON.stringify(S), syncPassword) 
+          : S;
+          
+        await db.collection('users').doc(currentUser.uid).set(dataToSave);
+        alert('Dados locais enviados para a nuvem com sucesso!');
+      } catch (err) {
+        console.error('Erro ao enviar dados para a nuvem:', err);
+        alert('Erro ao enviar dados: ' + err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
   });
 
@@ -1466,10 +2143,27 @@ document.addEventListener('DOMContentLoaded', function() {
       if (btn) btn.disabled = true;
       
       db.collection('users').doc(currentUser.uid).get()
-        .then(doc => {
+        .then(async doc => {
           if (doc.exists) {
             const remoteData = doc.data();
-            setS(remoteData);
+            let stateToLoad = remoteData;
+            
+            if (remoteData.encrypted) {
+              if (!syncPassword) {
+                alert('Erro: Seus dados na nuvem estão criptografados, mas a senha de sincronização local não foi configurada.');
+                return;
+              }
+              try {
+                const decryptedStr = await decryptData(remoteData, syncPassword);
+                stateToLoad = JSON.parse(decryptedStr);
+              } catch (decErr) {
+                console.error('Failed to decrypt data on manual download:', decErr);
+                alert('Erro ao descriptografar os dados baixados: senha incorreta ou dados corrompidos.');
+                return;
+              }
+            }
+            
+            setS(stateToLoad);
             processRecurringTransactions();
             updateUI();
             alert('Dados sincronizados da nuvem com sucesso!');
@@ -1496,7 +2190,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // 29b. Premium Features Init
   // Stealth Mode Toggle
   const btnStealth = q('#btnStealthToggle');
-  let isStealth = localStorage.getItem('financeos_stealth') === 'true';
+  let isStealth = (localStorage.getItem('financepro_stealth') || localStorage.getItem('financeos_stealth')) === 'true';
   function applyStealth(stealth) {
     if (stealth) {
       document.body.classList.add('stealth-active');
@@ -1508,9 +2202,9 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   btnStealth?.addEventListener('click', () => {
     isStealth = !isStealth;
-    localStorage.setItem('financeos_stealth', isStealth);
+    localStorage.setItem('financepro_stealth', isStealth);
     if (isStealth) {
-      localStorage.setItem('financeos_stealth_activated', 'true');
+      localStorage.setItem('financepro_stealth_activated', 'true');
     }
     applyStealth(isStealth);
     if (activePage === 'perfil') renderAchievements();
@@ -1532,32 +2226,32 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Calendar Export ICS click
   q('#btnExportICS')?.addEventListener('click', function() {
-    exportCalendarICS(periodState.currentYear, periodState.currentMonth);
+    exportCalendarICS(calendarState.currentYear, calendarState.currentMonth);
   });
 
   // Browser Notifications checkbox & request permission
   const chkNotif = q('#chkNotifications');
   if (chkNotif) {
-    chkNotif.checked = localStorage.getItem('financeos_notifications') === 'true';
+    chkNotif.checked = (localStorage.getItem('financepro_notifications') || localStorage.getItem('financeos_notifications')) === 'true';
     chkNotif.addEventListener('change', function() {
-      localStorage.setItem('financeos_notifications', this.checked);
+      localStorage.setItem('financepro_notifications', this.checked);
       if (this.checked) {
         if ('Notification' in window) {
           Notification.requestPermission().then(permission => {
             if (permission === 'granted') {
-              new Notification('FinanceOS', {
+              new Notification('FinancePro', {
                 body: 'Notificações ativadas com sucesso! 🔔'
               });
             } else {
               alert('Permissão de notificação negada pelo navegador.');
               this.checked = false;
-              localStorage.setItem('financeos_notifications', 'false');
+              localStorage.setItem('financepro_notifications', 'false');
             }
           });
          } else {
           alert('Este navegador não suporta notificações de área de trabalho.');
           this.checked = false;
-          localStorage.setItem('financeos_notifications', 'false');
+          localStorage.setItem('financepro_notifications', 'false');
         }
       }
     });
@@ -1579,14 +2273,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function updatePinCheckbox() {
     if (chkPinEnabled) {
-      chkPinEnabled.checked = localStorage.getItem('financeos_pin_enabled') === 'true';
+      chkPinEnabled.checked = (localStorage.getItem('financepro_pin_enabled') || localStorage.getItem('financeos_pin_enabled')) === 'true';
     }
   }
   updatePinCheckbox();
 
   // Configuração do PIN Modal
   btnConfigurePin?.addEventListener('click', () => {
-    const hasPin = !!localStorage.getItem('financeos_pin_code');
+    const hasPin = !!(localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code'));
     const pinConfirmSection = q('#pin-confirm-section');
     const pinCurrentInput = q('#pin-current');
     
@@ -1609,16 +2303,19 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // Desativar PIN
-  btnDisablePin?.addEventListener('click', () => {
-    const storedPin = localStorage.getItem('financeos_pin_code');
+  btnDisablePin?.addEventListener('click', async () => {
+    const storedPin = localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code');
     const currentVal = pinCurrent ? pinCurrent.value : '';
     
-    if (currentVal !== storedPin) {
+    const hashedCurrent = await hashPin(currentVal);
+    if (hashedCurrent !== storedPin) {
       alert('PIN atual incorreto!');
       return;
     }
     
+    localStorage.removeItem('financepro_pin_code');
     localStorage.removeItem('financeos_pin_code');
+    localStorage.setItem('financepro_pin_enabled', 'false');
     localStorage.setItem('financeos_pin_enabled', 'false');
     updatePinCheckbox();
     closeM('modal-config-pin');
@@ -1626,16 +2323,19 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // Salvar PIN
-  fConfigPin?.addEventListener('submit', (e) => {
+  fConfigPin?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const storedPin = localStorage.getItem('financeos_pin_code');
+    const storedPin = localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code');
     const currentVal = pinCurrent ? pinCurrent.value : '';
     const newPin1 = pinInput1 ? pinInput1.value : '';
     const newPin2 = pinInput2 ? pinInput2.value : '';
 
-    if (storedPin && currentVal !== storedPin) {
-      alert('PIN atual incorreto!');
-      return;
+    if (storedPin) {
+      const hashedCurrent = await hashPin(currentVal);
+      if (hashedCurrent !== storedPin) {
+        alert('PIN atual incorreto!');
+        return;
+      }
     }
 
     if (newPin1.length !== 4 || !/^\d{4}$/.test(newPin1)) {
@@ -1648,8 +2348,9 @@ document.addEventListener('DOMContentLoaded', function() {
       return;
     }
 
-    localStorage.setItem('financeos_pin_code', newPin1);
-    localStorage.setItem('financeos_pin_enabled', 'true');
+    const hashedNew = await hashPin(newPin1);
+    localStorage.setItem('financepro_pin_code', hashedNew);
+    localStorage.setItem('financepro_pin_enabled', 'true');
     updatePinCheckbox();
     closeM('modal-config-pin');
     alert('PIN de segurança configurado com sucesso!');
@@ -1669,21 +2370,22 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  function handlePinInput(val) {
+  async function handlePinInput(val) {
     if (typedPin.length >= 4) return;
     typedPin.push(val);
     updatePinDots();
 
     if (typedPin.length === 4) {
       const enteredPin = typedPin.join('');
-      const storedPin = localStorage.getItem('financeos_pin_code');
+      const storedPin = localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code');
+      const hashedEntered = await hashPin(enteredPin);
 
-      if (enteredPin === storedPin) {
+      if (hashedEntered === storedPin) {
         // Desbloquear
         typedPin = [];
         updatePinDots();
         if (pinLockScreen) pinLockScreen.style.display = 'none';
-        sessionStorage.setItem('financeos_last_unlock', Date.now().toString());
+        sessionStorage.setItem('financepro_last_unlock', Date.now().toString());
       } else {
         // Erro
         const dotsContainer = q('#pin-dots-container');
@@ -1720,9 +2422,9 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // Bloquear se o PIN estiver ativo no carregamento inicial
-  const pinEnabled = localStorage.getItem('financeos_pin_enabled') === 'true';
-  const storedPin = localStorage.getItem('financeos_pin_code');
-  const lastUnlock = sessionStorage.getItem('financeos_last_unlock');
+  const pinEnabled = (localStorage.getItem('financepro_pin_enabled') || localStorage.getItem('financeos_pin_enabled')) === 'true';
+  const storedPin = localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code');
+  const lastUnlock = sessionStorage.getItem('financepro_last_unlock') || sessionStorage.getItem('financeos_last_unlock');
   const unlockedRecently = lastUnlock && (Date.now() - parseInt(lastUnlock) < 10000);
 
   if (pinEnabled && storedPin && !unlockedRecently) {
@@ -1731,11 +2433,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Monitorar retorno do segundo plano e inatividade para auto-lock
   function checkAutoLock() {
-    const pinEnabled = localStorage.getItem('financeos_pin_enabled') === 'true';
-    const storedPin = localStorage.getItem('financeos_pin_code');
+    const pinEnabled = (localStorage.getItem('financepro_pin_enabled') || localStorage.getItem('financeos_pin_enabled')) === 'true';
+    const storedPin = localStorage.getItem('financepro_pin_code') || localStorage.getItem('financeos_pin_code');
     if (!pinEnabled || !storedPin) return;
 
-    const bgTimeStr = sessionStorage.getItem('financeos_background_time');
+    const bgTimeStr = sessionStorage.getItem('financepro_background_time') || sessionStorage.getItem('financeos_background_time');
     if (bgTimeStr) {
       const bgTime = parseInt(bgTimeStr);
       const now = Date.now();
@@ -1751,7 +2453,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      sessionStorage.setItem('financeos_background_time', Date.now().toString());
+      sessionStorage.setItem('financepro_background_time', Date.now().toString());
     } else if (document.visibilityState === 'visible') {
       checkAutoLock();
     }
@@ -1864,8 +2566,8 @@ document.addEventListener('DOMContentLoaded', function() {
       if (periodPlus) periodPlus.textContent = "/mês (R$ 118,80/ano)";
       if (pricePro) pricePro.textContent = "19,90";
       if (periodPro) periodPro.textContent = "/mês (R$ 238,80/ano)";
-      if (btnBuyPlus) btnBuyPlus.href = "https://link.mercadopago.com.br/financeos-plus-anual";
-      if (btnBuyPro) btnBuyPro.href = "https://link.mercadopago.com.br/financeos-pro-anual";
+      if (btnBuyPlus) btnBuyPlus.href = "https://link.mercadopago.com.br/financepro-plus-anual";
+      if (btnBuyPro) btnBuyPro.href = "https://link.mercadopago.com.br/financepro-pro-anual";
       monthlyLbl?.classList.remove('active');
       yearlyLbl?.classList.add('active');
     } else {
@@ -1873,8 +2575,8 @@ document.addEventListener('DOMContentLoaded', function() {
       if (periodPlus) periodPlus.textContent = "/mês";
       if (pricePro) pricePro.textContent = "29,90";
       if (periodPro) periodPro.textContent = "/mês";
-      if (btnBuyPlus) btnBuyPlus.href = "https://link.mercadopago.com.br/financeos-plus-mensal";
-      if (btnBuyPro) btnBuyPro.href = "https://link.mercadopago.com.br/financeos-pro-mensal";
+      if (btnBuyPlus) btnBuyPlus.href = "https://link.mercadopago.com.br/financepro-plus-mensal";
+      if (btnBuyPro) btnBuyPro.href = "https://link.mercadopago.com.br/financepro-pro-mensal";
       monthlyLbl?.classList.add('active');
       yearlyLbl?.classList.remove('active');
     }
@@ -1883,50 +2585,86 @@ document.addEventListener('DOMContentLoaded', function() {
   billingCycleToggle?.addEventListener('change', updatePaywallPricing);
   updatePaywallPricing();
 
-  // Fechar paywall
-  btnSelectFree?.addEventListener('click', () => closeM('paywall-overlay'));
-  btnPaywallClose?.addEventListener('click', () => closeM('paywall-overlay'));
-
-  // Simulação de compras para testes
-  q('#btn-simulate-plus')?.addEventListener('click', () => {
-    S.subscription = {
-      plan: 'plus',
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-      status: 'active',
-      aiQueriesUsed: 0,
-      aiQueriesResetMonth: new Date().toISOString().substring(0, 7)
-    };
-    save();
-    closeM('paywall-overlay');
-    alert('Plano Plus simulado e ativado com sucesso! Limites atualizados.');
-    updateUI();
+  // Abrir paywall do perfil
+  q('#btnOpenChangePlan')?.addEventListener('click', () => {
+    openM('paywall-overlay');
   });
 
-  q('#btn-simulate-pro')?.addEventListener('click', () => {
-    S.subscription = {
-      plan: 'pro',
-      expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
-      status: 'active',
-      aiQueriesUsed: 0,
-      aiQueriesResetMonth: new Date().toISOString().substring(0, 7)
-    };
-    save();
-    closeM('paywall-overlay');
-    alert('Plano Pro simulado e ativado com sucesso! Todos os recursos liberados.');
-    updateUI();
+  // 💳 Integração Stripe Checkout
+  // handleStripeReturn() agora é chamado no registerAuthCallback para garantir que
+  // o usuário esteja autenticado antes de ativar o plano e sincronizar com o Firestore.
+
+  // Botões de Cancelamento de Assinatura
+  q('#btnCancelPlan')?.addEventListener('click', () => {
+    openCancelSubscriptionModal();
   });
 
-  q('#btn-simulate-reset')?.addEventListener('click', () => {
-    S.subscription = {
-      plan: 'free',
-      expiresAt: null,
-      status: 'active',
-      aiQueriesUsed: 0,
-      aiQueriesResetMonth: new Date().toISOString().substring(0, 7)
+  q('#btnConfirmCancelStripe')?.addEventListener('click', () => {
+    cancelStripeSubscription();
+  });
+
+  // ── Rotina de Backup & Restauração PoupaFy ──
+  q('#btnBackup')?.addEventListener('click', () => {
+    const backupData = JSON.stringify(S, null, 2);
+    const dateStr = new Date().toISOString().substring(0, 10);
+    const blob = new Blob([backupData], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `poupafy-backup-${dateStr}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    alert(`✅ Backup do PoupaFy gerado com sucesso!\n\nVocê pode salvar o arquivo "poupafy-backup-${dateStr}.json" na pasta "poupafy-backup" no seu Google Drive.`);
+  });
+
+  const fileRestoreInput = q('#fileRestore');
+  q('#btnRestore')?.addEventListener('click', () => {
+    if (fileRestoreInput) fileRestoreInput.click();
+  });
+
+  fileRestoreInput?.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target.result);
+        if (typeof data === 'object' && data !== null) {
+          setS(data);
+          save();
+          alert('✅ Backup do PoupaFy restaurado com sucesso!');
+          updateUI();
+          if (window.renderDashboard) window.renderDashboard();
+        } else {
+          alert('Arquivo de backup inválido.');
+        }
+      } catch (err) {
+        alert('Erro ao ler arquivo de backup JSON: ' + err.message);
+      }
     };
-    save();
-    alert('Assinatura resetada para o Plano Grátis.');
-    updateUI();
+    reader.readAsText(file);
+    fileRestoreInput.value = '';
+  });
+
+  // Alterar Plano de Assinatura via Stripe Checkout
+  q('#btn-select-free')?.addEventListener('click', () => {
+    window.changeSubscriptionPlan('free');
+  });
+
+  q('#btn-buy-plus')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    const isYearly = q('#billing-cycle-toggle')?.checked || false;
+    redirectToStripeCheckout('plus', isYearly);
+  });
+
+  q('#btn-buy-pro')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    const isYearly = q('#billing-cycle-toggle')?.checked || false;
+    redirectToStripeCheckout('pro', isYearly);
   });
 
   // 30. Render initial view
@@ -2052,7 +2790,7 @@ export function exportCalendarICS(year, month) {
   let ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//FinanceOS//Calendar Export//PT',
+    'PRODID:-//FinancePro//Calendar Export//PT',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH'
   ];
@@ -2075,7 +2813,7 @@ export function exportCalendarICS(year, month) {
     const description = `Tipo: ${t.tipo}\\nValor: ${valueStr}\\nCategoria: ${cat.name}\\nConta/Cartão: ${payName}\\nStatus: ${t.status}`;
     
     ics.push('BEGIN:VEVENT');
-    ics.push(`UID:${t.id}@financeos.app`);
+    ics.push(`UID:${t.id}@financepro.app`);
     ics.push(`DTSTAMP:${timestamp}`);
     ics.push(`DTSTART;VALUE=DATE:${startIso}`);
     ics.push(`DTEND;VALUE=DATE:${endIso}`);
@@ -2091,21 +2829,22 @@ export function exportCalendarICS(year, month) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.setAttribute('download', `financeos_agenda_${year}_${String(month + 1).padStart(2, '0')}.ics`);
+  link.setAttribute('download', `financepro_agenda_${year}_${String(month + 1).padStart(2, '0')}.ics`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
 }
 
 export function checkUpcomingBillsNotifications() {
-  if (localStorage.getItem('financeos_notifications') !== 'true') return;
+  const notifEnabled = localStorage.getItem('financepro_notifications') || localStorage.getItem('financeos_notifications');
+  if (notifEnabled !== 'true') return;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   
   const today = new Date();
   today.setHours(0,0,0,0);
   const todayStr = today.toISOString().split('T')[0];
   
-  const notifiedTxs = JSON.parse(sessionStorage.getItem('financeos_notified_txs') || '{}');
+  const notifiedTxs = JSON.parse(sessionStorage.getItem('financepro_notified_txs') || sessionStorage.getItem('financeos_notified_txs') || '{}');
   let hasNewNotification = false;
   
   (S.transactions || []).forEach(t => {
@@ -2123,7 +2862,7 @@ export function checkUpcomingBillsNotifications() {
   });
   
   if (hasNewNotification) {
-    sessionStorage.setItem('financeos_notified_txs', JSON.stringify(notifiedTxs));
+    sessionStorage.setItem('financepro_notified_txs', JSON.stringify(notifiedTxs));
   }
 }
 
@@ -2218,3 +2957,15 @@ export function depositChallengeWeek(weekIndex, valueBRL) {
 window.toggleWeek52Challenge = toggleWeek52Challenge;
 window.changeMultiplier52 = changeMultiplier52;
 window.depositChallengeWeek = depositChallengeWeek;
+
+window.openTutorial = function(card) {
+  const title = card.querySelector('.tut-title').textContent;
+  const content = card.querySelector('.tut-full-content').innerHTML;
+  const viewTitle = document.getElementById('tut-view-title');
+  const viewBody = document.getElementById('tut-view-body');
+  
+  if (viewTitle) viewTitle.textContent = title;
+  if (viewBody) viewBody.innerHTML = content;
+  
+  openM('m-tutorial-view');
+};

@@ -33,6 +33,7 @@ export function initState() {
     recurring:[],
     savings:[],
     debts:[],
+    supportTickets: [],
     subscription: {
       plan: 'free',
       expiresAt: null,
@@ -41,7 +42,7 @@ export function initState() {
   };
 }
 
-export const SKEY = 'financeos_v4';
+export const SKEY = 'financepro_v4';
 export let S = {};
 
 let saveCallbacks = [];
@@ -62,7 +63,15 @@ export function save() {
 
 export function load() {
   try {
-    const r = localStorage.getItem(SKEY);
+    let r = localStorage.getItem(SKEY);
+    if (!r) {
+      const oldData = localStorage.getItem('financeos_v4');
+      if (oldData) {
+        r = oldData;
+        localStorage.setItem(SKEY, oldData);
+        // Mantemos o antigo por segurança ou removemos
+      }
+    }
     if (r) {
       S = JSON.parse(r);
       fixState();
@@ -87,9 +96,31 @@ export function fixState() {
   if (!Array.isArray(S.recurring))    S.recurring  = [];
   if (!Array.isArray(S.savings))      S.savings    = [];
   if (!Array.isArray(S.debts))        S.debts      = [];
+  if (!Array.isArray(S.supportTickets)) S.supportTickets = [];
   if (!S.challenge52) S.challenge52 = { multiplier: 1, checkedWeeks: [] };
   if (!S.subscription) {
     S.subscription = { plan: 'free', expiresAt: null, status: 'active' };
+  }
+  
+  // Garantir a preservação da assinatura Stripe ativada para evitar que snapshots antigos da nuvem sobrescrevam o plano
+  try {
+    const rawActiveSub = localStorage.getItem('poupafy_active_subscription');
+    if (rawActiveSub) {
+      const activeSub = JSON.parse(rawActiveSub);
+      if (activeSub && activeSub.plan && activeSub.expiresAt && activeSub.expiresAt > Date.now()) {
+        if (S.subscription.plan === 'free' || S.subscription.expiresAt < activeSub.expiresAt) {
+          S.subscription = {
+            plan: activeSub.plan,
+            expiresAt: activeSub.expiresAt,
+            status: 'active',
+            aiQueriesUsed: S.subscription.aiQueriesUsed || 0,
+            aiQueriesResetMonth: S.subscription.aiQueriesResetMonth || new Date().toISOString().substring(0, 7)
+          };
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Error in fixState subscription check:', e);
   }
 }
 
@@ -130,13 +161,23 @@ export function openM(id) {
   const el = document.getElementById(id);
   if (el) {
     el.hidden = false;
-    el.querySelector('form')?.reset();
+    document.body.style.overflow = 'hidden';
   }
 }
 
 export function closeM(id) {
   const el = document.getElementById(id);
   if (el) el.hidden = true;
+  
+  const openModals = Array.from(document.querySelectorAll('.mbd')).filter(m => !m.hidden && m.style.display !== 'none');
+  if (openModals.length === 0) {
+    document.body.style.overflow = '';
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.openM = openM;
+  window.closeM = closeM;
 }
 
 // Period global state
@@ -145,6 +186,11 @@ export let periodState = {
   currentYear: new Date().getFullYear(),
   currentMonth: new Date().getMonth(), // 0-indexed
   currentWeek: 0
+};
+
+export let calendarState = {
+  currentYear: new Date().getFullYear(),
+  currentMonth: new Date().getMonth()
 };
 
 export function getActiveWeekRange() {
