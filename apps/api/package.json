@@ -1,0 +1,24 @@
+{
+  "name": "@poupafy/api",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "preflight:production": "node src/preflight-production.js",
+    "build": "node --check src/server.js",
+    "check": "node --check src/server.js && node --check src/lib/auth.js && node --check src/lib/config.js && node --check src/lib/finance-store.js && node --check src/lib/firebase.js && node --check src/lib/stripe.js && node --check src/lib/subscriptions.js && node --check src/lib/validation.js && node --check src/routes/billing.js && node --check src/routes/finance.js && node --check src/routes/internal.js",
+    "test": "node --test test/**/*.test.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/rate-limit": "^10.3.0",
+    "fastify-raw-body": "^5.0.0",
+    "fastify": "^5.11.3",
+    "firebase-admin": "^14.2.0",
+    "stripe": "^22.5.0"
+  }
+}

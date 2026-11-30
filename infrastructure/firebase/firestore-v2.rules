@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Financial and billing data is reachable only through the Cloud Run API's
+    // service identity. Server SDKs bypass rules and are constrained by IAM.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

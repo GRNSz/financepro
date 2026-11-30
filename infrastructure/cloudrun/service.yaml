@@ -1,0 +1,70 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: poupaFy-api
+  labels:
+    cloud.googleapis.com/location: southamerica-east1
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: '10'
+        run.googleapis.com/cpu-throttling: 'true'
+        run.googleapis.com/secrets: |
+          stripe-secret-key:projects/PROJECT_NUMBER/secrets/stripe-secret-key
+          stripe-webhook-secret:projects/PROJECT_NUMBER/secrets/stripe-webhook-secret
+          recurring-job-secret:projects/PROJECT_NUMBER/secrets/recurring-job-secret
+    spec:
+      serviceAccountName: poupaFy-api@PROJECT_ID.iam.gserviceaccount.com
+      containerConcurrency: 40
+      timeoutSeconds: 30
+      containers:
+        - image: IMAGE_URL
+          ports:
+            - containerPort: 8080
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: FIREBASE_PROJECT_ID
+              value: PROJECT_ID
+            - name: ALLOWED_ORIGINS
+              value: https://APP_DOMAIN
+            - name: APP_URL
+              value: https://APP_DOMAIN
+            - name: REQUIRE_APP_CHECK
+              value: 'true'
+            - name: STRIPE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: stripe-secret-key
+                  key: '1'
+            - name: STRIPE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: stripe-webhook-secret
+                  key: '1'
+            - name: INTERNAL_JOB_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: recurring-job-secret
+                  key: '1'
+            - name: STRIPE_PRICE_PLUS_MONTHLY
+              value: PRICE_PLUS_MONTHLY
+            - name: STRIPE_PRICE_PLUS_YEARLY
+              value: PRICE_PLUS_YEARLY
+            - name: STRIPE_PRICE_PRO_MONTHLY
+              value: PRICE_PRO_MONTHLY
+            - name: STRIPE_PRICE_PRO_YEARLY
+              value: PRICE_PRO_YEARLY
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 0
+            timeoutSeconds: 3
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi

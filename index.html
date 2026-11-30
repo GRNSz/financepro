@@ -110,7 +110,7 @@
   <button class="nb" data-page="guardado"><span class="ni">🐷</span>Dinheiro Guardado</button>
   <button class="nb" data-page="contas"><span class="ni">🏦</span>Contas &amp; Cartões</button>
   <button class="nb" data-page="calculadora"><span class="ni">🧮</span>Calculadora</button>
-  <button class="nb" id="btnSubscriptionMenu" data-page="perfil" title="Ver planos e gerenciar assinatura" onclick="document.getElementById('paywall-overlay').hidden=false; document.getElementById('paywall-overlay').style.display='flex';"><span class="ni">💳</span>Assinatura</button>
+  <button class="nb" id="btnSubscriptionMenu" data-page="perfil" title="Ver planos e gerenciar assinatura" onclick="openM('paywall-overlay');"><span class="ni">💳</span>Assinatura</button>
   <button class="nb" data-page="config"><span class="ni">⚙️</span>Configurações</button>
   <button class="nb" data-page="perfil"><span class="ni">👤</span>Meu Perfil</button>
 
@@ -249,7 +249,7 @@
               <h3>Últimos Lançamentos</h3>
               <p style="font-size:12px; color:var(--tx2); margin-top:2px;">Movimentações recentes registradas</p>
             </div>
-            <button class="apple-text-btn" onclick="navigate('lancamentos')">Ver extrato completo →</button>
+            <button class="apple-text-btn" onclick="viewFullStatement()">Ver extrato completo →</button>
           </div>
           <div id="dash-recent"></div>
         </div>
@@ -379,10 +379,10 @@
           <div class="fgrp"><label>Buscar</label><input type="text" id="fSearch" class="inp" placeholder="Descrição..."></div>
           <div class="fgrp"><label>Período</label>
             <select id="fPeriod" class="inp">
-              <option value="with_future" selected>Mês Selecionado + Futuros 🔮</option>
+              <option value="all" selected>Todos os Lançamentos (Tudo)</option>
+              <option value="with_future">Mês Selecionado + Futuros 🔮</option>
               <option value="current">Somente Mês Selecionado</option>
               <option value="only_future">Somente Lançamentos Futuros 🔮</option>
-              <option value="all">Todos os Lançamentos (Tudo)</option>
             </select>
           </div>
           <div class="fgrp"><label>Tipo</label>
@@ -476,14 +476,11 @@
         <div id="installment-tracker-list" class="inst-grid"></div>
       </div>
 
-      <!-- Import Inter -->
+      <!-- Importação de extrato bancário -->
       <div class="card gap">
         <div class="card-h">
-          <div><h3>🧡 Importar Extrato — Banco Inter</h3>
-          <p class="card-desc" style="margin:4px 0 0">Arraste um arquivo <b>.OFX</b> ou <b>.CSV</b> exportado do Inter</p></div>
-          <div class="ca">
-            <button class="bs sm" id="btnSyncInter">🔗 Conectar API Inter</button>
-          </div>
+          <div><h3>Importar extrato bancário</h3>
+          <p class="card-desc" style="margin:4px 0 0">Arraste um arquivo <b>.OFX</b> ou <b>.CSV</b> exportado pelo seu banco</p></div>
         </div>
         <div id="dropZone" style="border:2px dashed var(--bd2);border-radius:12px;padding:28px;text-align:center;cursor:pointer;background:var(--s2);transition:all .2s">
           <div style="font-size:28px;margin-bottom:8px;opacity:.4">☁</div>
@@ -736,15 +733,6 @@
           </div>
           <div id="catGrid" class="cat-grid"></div>
         </div>
-        <div class="card fw">
-          <div class="card-h"><h3>Configurações da Inteligência Artificial</h3></div>
-          <p class="card-desc">Insira sua chave de API do Gemini para ativar o assistente financeiro pessoal por IA.</p>
-          <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
-            <input type="password" id="ai-api-key-input" class="inp" style="flex:1" placeholder="AIzaSy...">
-            <button class="bp sm" id="btnSaveAIKey">Salvar</button>
-          </div>
-        </div>
-
         <div class="card fw">
           <div class="card-h"><h3>Aparência e Preferências</h3></div>
           <p class="card-desc">Personalize o tema visual e gerencie alertas do PoupaFy.</p>
@@ -1223,7 +1211,7 @@
         </div>
         <p id="profile-plan-desc" style="font-size:12px;color:var(--tx2);margin-top:8px;line-height:1.5">Escolha um plano para liberar mais recursos do PoupaFy.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
-          <button class="bp sm" id="btnOpenChangePlan" type="button" onclick="document.getElementById('paywall-overlay').hidden=false; document.getElementById('paywall-overlay').style.display='flex';">Ver planos e assinar</button>
+          <button class="bp sm" id="btnOpenChangePlan" type="button" onclick="openM('paywall-overlay');">Ver planos e assinar</button>
           <button class="brd sm" id="btnCancelPlan" type="button" style="display:none">Cancelar assinatura</button>
         </div>
       </div>
@@ -1612,48 +1600,6 @@
   </div>
 </div>
 
-<!-- BANCO INTER API SYNC -->
-<div id="m-inter-sync" class="mbd" hidden>
-  <div class="modal">
-    <div class="mhd"><h3>Conexão API Banco Inter</h3><button class="mclose" data-close="m-inter-sync">✕</button></div>
-    <form id="f-inter-sync" style="display:flex;flex-direction:column;gap:14px">
-      <p class="card-desc" style="margin-bottom:4px">Conecte sua conta jurídica ou física do Banco Inter usando suas credenciais de API do Portal Developer e certificado digital (.crt e .key).</p>
-      
-      <div class="fg"><label>Chave do Cliente (Client ID)</label>
-        <input type="text" id="inter-client-id" class="inp" placeholder="Ex: 8a5d3f2b-7c4e-9d8a..." required>
-      </div>
-      <div class="fg"><label>Segredo do Cliente (Client Secret)</label>
-        <input type="password" id="inter-client-secret" class="inp" placeholder="Digite seu Client Secret" required>
-      </div>
-      
-      <div class="fr">
-        <div class="fg"><label>Certificado (.crt)</label>
-          <input type="file" id="inter-cert-crt" class="inp" accept=".crt,.pem" required>
-        </div>
-        <div class="fg"><label>Chave Privada (.key)</label>
-          <input type="file" id="inter-cert-key" class="inp" accept=".key,.pem" required>
-        </div>
-      </div>
-      
-      <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
-        <input type="checkbox" id="inter-mock-sync" checked style="width:16px;height:16px;accent-color:var(--ac);cursor:pointer">
-        <label for="inter-mock-sync" style="font-size:12px;color:var(--tx2);cursor:pointer;user-select:none">Simular conexão (Sandbox)</label>
-      </div>
-
-      <div class="mfooter">
-        <button type="button" class="bg sm" data-close="m-inter-sync">Cancelar</button>
-        <button type="submit" class="bp sm">Autenticar e Sincronizar</button>
-      </div>
-    </form>
-    
-    <div id="inter-sync-progress" style="display:none;flex-direction:column;gap:12px;text-align:center;padding:20px 0">
-      <div class="sync-spinner"></div>
-      <div id="inter-sync-status" style="font-size:13px;font-weight:600;color:var(--tx)">Estabelecendo conexão mTLS...</div>
-      <div class="prog" style="margin-bottom:0"><div class="prog-bar" id="inter-sync-bar" style="width:0%"></div></div>
-    </div>
-  </div>
-</div>
-
 <!-- DÍVIDA -->
 <div id="m-debt" class="mbd" hidden>
   <div class="modal">
@@ -1974,6 +1920,7 @@
 <!-- PAYWALL / TELA DE ASSINATURA DE PLANOS -->
 <div id="paywall-overlay" class="mbd paywall-mbd" hidden>
   <div class="paywall-modal">
+    <button class="mclose" data-close="paywall-overlay" aria-label="Fechar" style="position: absolute; right: 16px; top: 16px; background: transparent; border: none; font-size: 20px; color: var(--tx2); cursor: pointer; line-height: 1; padding: 6px 10px; border-radius: 8px; z-index: 10;">✕</button>
     <div class="paywall-header" style="border-bottom: 1px solid var(--bd2); padding-bottom: 16px; display: flex; justify-content: center; align-items: center; width: 100%;">
       <div style="display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; width:100%;">
         <span style="font-size: 24px;">🚀</span>
@@ -2007,7 +1954,7 @@
         <ul class="plan-features">
           <li><span>✔️</span> 1 Conta Bancária</li>
           <li><span>✔️</span> 1 Meta de Economia</li>
-          <li><span>❌</span> Inteligência Artificial (Gemini)</li>
+          <li><span>❌</span> Assistente financeiro inteligente</li>
           <li><span>❌</span> Exportação de Relatórios PDF</li>
           <li><span>❌</span> Sincronização na Nuvem</li>
         </ul>
@@ -2027,7 +1974,7 @@
         <ul class="plan-features">
           <li><span>✔️</span> Contas Bancárias ilimitadas</li>
           <li><span>✔️</span> 5 Metas de Economia</li>
-          <li><span>✔️</span> IA Gemini (5 perguntas/mês)</li>
+          <li><span>✔️</span> Assistente IA (5 perguntas/mês)</li>
           <li><span>✔️</span> Relatórios Gráficos na tela</li>
           <li><span>✔️</span> Sincronização na Nuvem</li>
         </ul>
@@ -2047,7 +1994,7 @@
         <ul class="plan-features">
           <li><span>✔️</span> Tudo do Plus ilimitado</li>
           <li><span>✔️</span> Metas e Orçamentos ilimitados</li>
-          <li><span>✔️</span> IA Gemini Ilimitada</li>
+          <li><span>✔️</span> Assistente IA ilimitado</li>
           <li><span>✔️</span> Exportação de Relatórios PDF</li>
           <li><span>✔️</span> Suporte Prioritário</li>
         </ul>

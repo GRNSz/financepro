@@ -1,12 +1,33 @@
 {
-  "name": "financepro",
-  "version": "1.1.5",
-  "description": "FinancePro - Aplicativo de Controle Financeiro Premium",
-  "main": "index.html",
+  "name": "poupafy",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "description": "PoupaFy - controle financeiro pessoal com API separada",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "npm run dev --workspace=@poupafy/web",
+    "dev:web": "npm run dev --workspace=@poupafy/web",
+    "dev:api": "npm run dev --workspace=@poupafy/api",
+    "build": "npm run build --workspace=@poupafy/web && npm run build --workspace=@poupafy/api",
+    "build:legacy": "vite build",
+    "test": "npm run test --workspaces --if-present",
+    "test:security": "node --test test/frontend-secrets.test.cjs",
+    "check": "npm run check --workspaces --if-present",
+    "verify:release": "npm run test && npm run check && npm run test:e2e --workspace=@poupafy/web && npm run test:security"
+  },
+  "devDependencies": {
+    "@capacitor/core": "^6.2.0",
+    "@capacitor-firebase/authentication": "^6.0.0",
+    "capacitor-notifications-listener": "^0.4.0",
+    "chart.js": "^4.4.7",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
+    "tesseract.js": "^5.1.1",
+    "vite": "^5.4.10",
+    "xlsx": "^0.18.5"
   },
   "keywords": [
     "finance",
@@ -15,19 +36,7 @@
   ],
   "author": "",
   "license": "ISC",
-  "devDependencies": {
-    "@capacitor-firebase/authentication": "^6.0.0",
-    "vite": "^5.0.0"
-  },
-  "dependencies": {
-    "capacitor-notifications-listener": "^0.4.0",
-    "chart.js": "^4.5.1",
-    "firebase": "^10.14.1",
-    "firebase-admin": "^13.0.0",
-    "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.8",
-    "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5",
-    "stripe": "^18.0.0"
+  "engines": {
+    "node": ">=22 <25"
   }
 }

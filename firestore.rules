@@ -37,15 +37,19 @@ service cloud.firestore {
     //  Leitura só é permitida ao criador da sessão (via sessionId gerado no cliente).
     // ════════════════════════════════════════════════════
     match /login_sessions/{sessionId} {
-      // Criar: qualquer cliente pode criar uma sessão temporária de ponte OAuth
-      // mas o documento deve ter estrutura válida e createdAt recente (máximo 5 min)
-      allow create: if request.resource.data.keys().hasOnly(['idToken', 'accessToken', 'createdAt'])
-                    && request.resource.data.idToken is string
+      // Criar: somente um payload cifrado e recente. O documento é create-only
+      // para impedir sobrescrita de uma sessão já iniciada.
+      allow create: if request.resource.data.keys().hasOnly(['payload', 'createdAt'])
+                    && request.resource.data.payload is string
                     && request.resource.data.createdAt is timestamp
                     && request.resource.data.createdAt > request.time - duration.value(300, 's');
 
-      // Ler e deletar: apenas se a sessão não expirou (máximo 10 minutos de vida)
-      allow read, delete: if resource.data.createdAt > request.time - duration.value(600, 's');
+      // O app desktop precisa ler antes de autenticar, mas recebe apenas
+      // ciphertext. Após o login, permite a limpeza da própria janela curta.
+      allow read: if resource.data.createdAt > request.time - duration.value(600, 's');
+      allow delete: if request.auth != null
+                    && resource.data.createdAt > request.time - duration.value(600, 's');
+      allow update: if false;
     }
 
     // ════════════════════════════════════════════════════

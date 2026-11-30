@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "financeos-d033a"
+    "default": "financeos-d033a",
+    "staging": "financeos-staging"
   }
 }
