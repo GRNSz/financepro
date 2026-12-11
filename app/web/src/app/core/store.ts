@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Account, ApiService, Category, Me } from './api.service';
+import { Account, ApiService, Category, Me, Transaction } from './api.service';
 
 /** Estado compartilhado: perfil, contas, categorias, folha de lançamento e aviso (toast). */
 @Injectable({ providedIn: 'root' })
@@ -15,6 +15,8 @@ export class AppStore {
   /** Incrementa a cada alteração de lançamentos; telas reagem a isso para recarregar. */
   readonly txVersion = signal(0);
   readonly sheetOpen = signal(false);
+  /** Lançamento em edição (null = novo lançamento). */
+  readonly editing = signal<Transaction | null>(null);
   readonly toast = signal<string | null>(null);
   private toastTimer?: ReturnType<typeof setTimeout>;
 
@@ -37,7 +39,8 @@ export class AppStore {
 
   bump() { this.txVersion.update((v) => v + 1); }
   openAdd() { this.sheetOpen.set(true); }
-  closeAdd() { this.sheetOpen.set(false); }
+  openEdit(tx: Transaction) { this.editing.set(tx); this.sheetOpen.set(true); }
+  closeAdd() { this.sheetOpen.set(false); this.editing.set(null); }
 
   showToast(message: string) {
     clearTimeout(this.toastTimer);

@@ -113,6 +113,22 @@ describe('QuickAddSheet', () => {
     expect(store.sheetOpen()).toBe(true);
   });
 
+  it('edit mode prefills the form and saves with updateTransaction', async () => {
+    const { el, fixture, api, store, save } = setup();
+    (api as any).updateTransaction = vi.fn(async () => ({}));
+    store.sheetOpen.set(false);
+    fixture.detectChanges();
+    store.openEdit({ id: 't9', type: 'expense', amountCents: 1250, date: '2026-12-01', accountId: 'carteira', categoryId: 'exp-lazer', note: 'Cinema', createdAt: 1 });
+    fixture.detectChanges();
+    expect(el.querySelector<HTMLInputElement>('#amount')!.value).toBe('12,50');
+    expect(el.querySelector<HTMLInputElement>('#note')!.value).toBe('Cinema');
+    expect(el.textContent).toContain('Editar lançamento');
+    await save();
+    expect((api as any).updateTransaction).toHaveBeenCalledWith('t9', expect.objectContaining({ amountCents: 1250, categoryId: 'exp-lazer', date: '2026-12-01' }));
+    expect(api.createTransaction).not.toHaveBeenCalled();
+    expect(store.editing()).toBeNull();
+  });
+
   it('closes with the Escape key', () => {
     const { el, fixture, store } = setup();
     el.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

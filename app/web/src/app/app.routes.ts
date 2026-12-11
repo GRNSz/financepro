@@ -13,6 +13,9 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/shell.component').then((m) => m.ShellComponent),
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./pages/home/home.component').then((m) => m.HomeComponent) },
+      { path: 'lancamentos', loadComponent: () => import('./pages/transactions/transactions.component').then((m) => m.TransactionsComponent) },
+      { path: 'ajustes', loadComponent: () => import('./pages/settings/settings.component').then((m) => m.SettingsComponent) },
+      { path: 'ajustes/plano', loadComponent: () => import('./pages/settings/settings.component').then((m) => m.SettingsComponent) },
     ],
   },
   { path: '**', redirectTo: '' },

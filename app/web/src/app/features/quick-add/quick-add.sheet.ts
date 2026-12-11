@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ApiService, TxType } from '../../core/api.service';
 import { AppStore } from '../../core/store';
-import { parseMoneyInput } from '../../shared/money';
+import { formatMoney, parseMoneyInput } from '../../shared/money';
 import { todayBRT } from '../../shared/month';
 
 @Component({
@@ -44,6 +44,17 @@ export class QuickAddSheet {
   }
 
   private reset() {
+    const editing = this.store.editing();
+    if (editing) {
+      this.type.set(editing.type);
+      this.amountText.set(formatMoney(editing.amountCents).replace(/^R\$ /, ''));
+      this.categoryId.set(editing.categoryId);
+      this.date.set(editing.date);
+      this.note.set(editing.note ?? '');
+      this.accountId.set(editing.accountId);
+      this.error.set(null);
+      return;
+    }
     this.type.set('expense');
     this.amountText.set('');
     this.note.set('');
@@ -83,15 +94,18 @@ export class QuickAddSheet {
     this.error.set(null);
     try {
       const note = this.note().trim();
-      await this.api.createTransaction({
+      const dto = {
         type: this.type(), amountCents: cents, date: this.date(),
         accountId: this.accountId(), categoryId: this.categoryId(), ...(note ? { note } : {}),
-      });
+      };
+      const editing = this.store.editing();
+      if (editing) await this.api.updateTransaction(editing.id, { ...dto, note: note || undefined });
+      else await this.api.createTransaction(dto);
       localStorage.setItem(`fp.lastCategory.${this.type()}`, this.categoryId());
       localStorage.setItem('fp.lastAccount', this.accountId());
       this.store.closeAdd();
       this.store.bump();
-      this.store.showToast('Lançamento salvo');
+      this.store.showToast(editing ? 'Lançamento atualizado' : 'Lançamento salvo');
     } catch (e: any) {
       this.error.set(e?.message || 'Não foi possível salvar. Tente de novo.');
     } finally {

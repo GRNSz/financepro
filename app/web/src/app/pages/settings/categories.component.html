@@ -1,0 +1,45 @@
+<section aria-labelledby="categories-title">
+  <h2 id="categories-title">Categorias</h2>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+  @for (group of [{ title: 'Despesas', list: expenses() }, { title: 'Receitas', list: incomes() }]; track group.title) {
+    <p class="sub group">{{ group.title }}</p>
+    <ul>
+      @for (c of group.list; track c.id) {
+        <li>
+          <span class="dot" [style.background]="c.color" aria-hidden="true"></span>
+          <span class="grow">{{ c.name }}</span>
+          @if (confirmId() === c.id) {
+            <span class="confirm">
+              <button type="button" class="text-btn" (click)="confirmId.set(null)">Cancelar</button>
+              <button type="button" class="btn danger" data-test="confirm-delete" [disabled]="busy()" (click)="remove(c.id)">Excluir</button>
+            </span>
+          } @else {
+            <button type="button" class="text-btn text-danger" [attr.data-category-delete]="c.id" [attr.aria-label]="'Excluir ' + c.name" (click)="confirmId.set(c.id)">Excluir</button>
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  <form class="add" (submit)="$event.preventDefault(); add()">
+    <div class="field">
+      <label for="category-name">Nova categoria</label>
+      <input id="category-name" maxlength="30" autocomplete="off" [value]="name()" (input)="name.set($any($event.target).value)" />
+    </div>
+    <div class="field">
+      <label for="category-type">Tipo</label>
+      <select id="category-type" (change)="type.set($any($event.target).value)">
+        <option value="expense" [selected]="type() === 'expense'">Despesa</option>
+        <option value="income" [selected]="type() === 'income'">Receita</option>
+      </select>
+    </div>
+    <fieldset class="swatches">
+      <legend class="sr-only">Cor</legend>
+      @for (c of palette; track c) {
+        <button type="button" class="swatch" [style.background]="c" [attr.aria-pressed]="color() === c" [attr.aria-label]="'Cor ' + c" (click)="color.set(c)"></button>
+      }
+    </fieldset>
+    <button type="submit" class="btn primary" [disabled]="busy() || !name().trim()">Adicionar</button>
+  </form>
+</section>

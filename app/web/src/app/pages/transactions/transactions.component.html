@@ -1,0 +1,87 @@
+<header class="top">
+  <div class="month">
+    <button type="button" class="nav" aria-label="Mês anterior" (click)="go(-1)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+    <h1>{{ label() }}</h1>
+    <button type="button" class="nav" aria-label="Mês seguinte" (click)="go(1)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="filters">
+  <div class="field">
+    <label for="filter-category">Categoria</label>
+    <select id="filter-category" (change)="categoryId.set($any($event.target).value)">
+      <option value="">Todas</option>
+      @for (c of store.categories(); track c.id) {
+        <option [value]="c.id" [selected]="c.id === categoryId()">{{ c.name }}</option>
+      }
+    </select>
+  </div>
+  @if (activeAccounts().length > 1) {
+    <div class="field">
+      <label for="filter-account">Conta</label>
+      <select id="filter-account" (change)="accountId.set($any($event.target).value)">
+        <option value="">Todas</option>
+        @for (a of activeAccounts(); track a.id) {
+          <option [value]="a.id" [selected]="a.id === accountId()">{{ a.name }}</option>
+        }
+      </select>
+    </div>
+  }
+  <button type="button" class="csv" data-test="csv" [disabled]="!canCsv()" (click)="exportCsv()">
+    Exportar CSV
+    @if (!canCsv()) { <small>Premium</small> }
+  </button>
+</div>
+
+@switch (state()) {
+  @case ('limit') {
+    <p class="notice">{{ limitMessage() }} <a routerLink="/ajustes/plano">Ver o Premium</a></p>
+  }
+  @case ('error') {
+    <p class="notice" role="alert">Não foi possível carregar os lançamentos.
+      <button type="button" class="linklike" (click)="retry()">Tentar de novo</button></p>
+  }
+  @default {
+    @if (state() === 'ready' && days().length === 0) {
+      <section class="empty">
+        <h2>Nada por aqui</h2>
+        <p>Nenhum lançamento com esses filtros. Toque em + para adicionar.</p>
+      </section>
+    }
+    @for (day of days(); track day.date) {
+      <section class="day" data-test="day">
+        <h2>{{ day.label }}</h2>
+        <ul>
+          @for (t of day.items; track t.id) {
+            <li [attr.data-tx]="t.id">
+              <button type="button" class="row" data-test="open" [attr.aria-expanded]="openId() === t.id" (click)="toggle(t.id)">
+                <span class="dot" [style.background]="categoryColor(t.categoryId)" aria-hidden="true"></span>
+                <span class="what">
+                  <span class="title">{{ t.note || categoryName(t.categoryId) }}</span>
+                  <span class="sub">{{ categoryName(t.categoryId) }}</span>
+                </span>
+                <span class="amt" [class.in]="t.type === 'income'">{{ signed(t.amountCents, t.type) }}</span>
+              </button>
+              @if (openId() === t.id) {
+                <div class="actions">
+                  @if (confirmId() === t.id) {
+                    <p>Excluir este lançamento?</p>
+                    <button type="button" class="ghost" (click)="confirmId.set(null)">Cancelar</button>
+                    <button type="button" class="danger" data-test="confirm-delete" [disabled]="busy()" (click)="remove(t)">Excluir</button>
+                  } @else {
+                    <button type="button" class="ghost" data-test="edit" (click)="edit(t)">Editar</button>
+                    <button type="button" class="ghost danger-text" data-test="delete" (click)="confirmId.set(t.id)">Excluir</button>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

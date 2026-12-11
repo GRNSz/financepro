@@ -1,0 +1,27 @@
+<section aria-labelledby="accounts-title">
+  <h2 id="accounts-title">Contas</h2>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  <ul>
+    @for (a of active(); track a.id) {
+      <li>
+        <span class="grow">{{ a.name }}</span>
+        @if (confirmId() === a.id) {
+          <span class="confirm">
+            <span class="sub">Arquivar esta conta?</span>
+            <button type="button" class="text-btn" (click)="confirmId.set(null)">Cancelar</button>
+            <button type="button" class="btn danger" data-test="confirm-archive" [disabled]="busy()" (click)="archive(a.id)">Arquivar</button>
+          </span>
+        } @else {
+          <button type="button" class="text-btn" data-test="archive" (click)="confirmId.set(a.id)">Arquivar</button>
+        }
+      </li>
+    }
+  </ul>
+  <form class="add" (submit)="$event.preventDefault(); add()">
+    <div class="field">
+      <label for="account-name">Nova conta</label>
+      <input id="account-name" maxlength="40" autocomplete="off" [value]="name()" (input)="name.set($any($event.target).value)" />
+    </div>
+    <button type="submit" class="btn primary" [disabled]="busy() || !name().trim()">Adicionar</button>
+  </form>
+</section>

@@ -1,0 +1,25 @@
+<h1>Ajustes</h1>
+
+<app-accounts />
+<app-categories />
+<app-plan />
+
+<section class="account" aria-labelledby="account-title">
+  <h2 id="account-title">Sua conta</h2>
+  <button type="button" class="btn" data-test="sign-out" (click)="signOut()">Sair</button>
+
+  @if (!showDelete()) {
+    <button type="button" class="btn danger-outline" data-test="delete-account" (click)="showDelete.set(true)">Excluir minha conta</button>
+  } @else {
+    <div class="danger-box">
+      <p>Isso apaga sua conta e todos os seus lançamentos, sem volta. Para confirmar, digite <strong>EXCLUIR</strong>.</p>
+      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+      <label for="confirm-text">Confirmação</label>
+      <input id="confirm-text" autocomplete="off" [value]="confirmText()" (input)="confirmText.set($any($event.target).value)" />
+      <div class="row">
+        <button type="button" class="btn" (click)="showDelete.set(false); confirmText.set('')">Cancelar</button>
+        <button type="button" class="btn danger" data-test="confirm-delete-account" [disabled]="confirmText() !== 'EXCLUIR' || busy()" (click)="deleteAccount()">Excluir tudo</button>
+      </div>
+    </div>
+  }
+</section>

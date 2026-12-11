@@ -1,0 +1,51 @@
+import { TestBed } from '@angular/core/testing';
+import { AccountsComponent } from './accounts.component';
+import { ApiError, ApiService } from '../../core/api.service';
+import { AppStore } from '../../core/store';
+
+function setup(api: Record<string, unknown>) {
+  TestBed.configureTestingModule({ imports: [AccountsComponent], providers: [{ provide: ApiService, useValue: api }] });
+  const store = TestBed.inject(AppStore);
+  store.accounts.set([{ id: 'a1', name: 'Carteira', initialBalanceCents: 0, archived: false }]);
+  const fixture = TestBed.createComponent(AccountsComponent);
+  fixture.detectChanges();
+  return { fixture, el: fixture.nativeElement as HTMLElement, store };
+}
+const settle = async (f: { whenStable(): Promise<unknown>; detectChanges(): void }) => { await f.whenStable(); f.detectChanges(); };
+
+describe('AccountsComponent', () => {
+  it('lists accounts and adds a new one', async () => {
+    const create = vi.fn(async () => ({ id: 'a2', name: 'Nubank', initialBalanceCents: 0, archived: false }));
+    const listAccounts = vi.fn(async () => [{ id: 'a1', name: 'Carteira' }, { id: 'a2', name: 'Nubank' }]);
+    const { fixture, el } = setup({ createAccount: create, listAccounts });
+    expect(el.textContent).toContain('Carteira');
+    const input = el.querySelector<HTMLInputElement>('#account-name')!;
+    input.value = 'Nubank';
+    input.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    expect(create).toHaveBeenCalledWith({ name: 'Nubank', initialBalanceCents: 0 });
+  });
+
+  it('explains the free-plan account limit in plain language', async () => {
+    const create = vi.fn(async () => { throw new ApiError(403, 'LIMIT_ACCOUNTS', 'x'); });
+    const { fixture, el } = setup({ createAccount: create });
+    const input = el.querySelector<HTMLInputElement>('#account-name')!;
+    input.value = 'Outra';
+    input.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('limite de contas do plano grátis');
+  });
+
+  it('archives an account after confirmation', async () => {
+    const archive = vi.fn(async () => undefined);
+    const { fixture, el } = setup({ archiveAccount: archive, listAccounts: vi.fn(async () => []) });
+    el.querySelector<HTMLButtonElement>('[data-test="archive"]')!.click();
+    fixture.detectChanges();
+    expect(archive).not.toHaveBeenCalled();
+    el.querySelector<HTMLButtonElement>('[data-test="confirm-archive"]')!.click();
+    await settle(fixture);
+    expect(archive).toHaveBeenCalledWith('a1');
+  });
+});
