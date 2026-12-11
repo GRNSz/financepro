@@ -17,10 +17,12 @@ describe('/transactions (e2e, emulator)', () => {
     type: 'expense', amountCents: 1250, date: '2026-03-10',
     accountId: 'carteira', categoryId: 'exp-alimentacao', note: 'Mercado', ...over,
   });
-  async function user() {
+  // Premium por padrão: datas fixas de 2026 não podem depender da janela de 12 meses do plano grátis.
+  async function user(premium = true) {
     const uid = newUid();
     const api = as(app, uid);
     await api.get('/me');
+    if (premium) await getDb(app).collection('subscriptions').doc(uid).set({ status: 'active', currentPeriodEnd: Date.now() + DAY });
     return { uid, api };
   }
 
@@ -87,7 +89,7 @@ describe('/transactions (e2e, emulator)', () => {
   });
 
   it('free plan cannot read a month 12+ months back (LIMIT_HISTORY); premium can', async () => {
-    const { uid, api } = await user();
+    const { uid, api } = await user(false);
     const res = await api.get(`/transactions?month=${monthsAgo(13)}`).expect(403);
     expect(res.body.code).toBe('LIMIT_HISTORY');
     await api.get(`/transactions?month=${monthsAgo(11)}`).expect(200);
@@ -96,16 +98,17 @@ describe('/transactions (e2e, emulator)', () => {
   });
 
   it('CSV export: premium only, with formula-injection neutralized', async () => {
-    const { uid, api } = await user();
-    await api.post('/transactions', tx({ note: '=HYPERLINK("http://evil")' })).expect(201);
-    const denied = await api.get('/transactions/export.csv?month=2026-03').expect(403);
+    const { uid, api } = await user(false);
+    const cur = monthsAgo(0);
+    await api.post('/transactions', tx({ date: `${cur}-10`, note: '=HYPERLINK("http://evil")' })).expect(201);
+    const denied = await api.get(`/transactions/export.csv?month=${cur}`).expect(403);
     expect(denied.body.code).toBe('PREMIUM_REQUIRED');
     await getDb(app).collection('subscriptions').doc(uid).set({ status: 'active', currentPeriodEnd: Date.now() + DAY });
-    const res = await api.get('/transactions/export.csv?month=2026-03').expect(200);
+    const res = await api.get(`/transactions/export.csv?month=${cur}`).expect(200);
     expect(res.headers['content-type']).toContain('text/csv');
     const lines = res.text.trim().split('\n');
     expect(lines[0]).toBe('date,type,amount,category,account,note');
     expect(lines[1]).toContain("'=HYPERLINK");
-    expect(lines[1].startsWith('2026-03-10,expense,12.50,Alimentação,Carteira,')).toBe(true);
+    expect(lines[1].startsWith(`${cur}-10,expense,12.50,Alimentação,Carteira,`)).toBe(true);
   });
 });
