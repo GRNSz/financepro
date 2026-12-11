@@ -7,10 +7,11 @@ import { FirebaseAuthGuard } from './auth/firebase-auth.guard.js';
 import { MeModule } from './me/me.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
+import { TransactionsModule } from './transactions/transactions.module.js';
 import { HealthController } from './health/health.controller.js';
 
 @Module({
-  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]), FirebaseModule, EntitlementModule, MeModule, AccountsModule, CategoriesModule],
+  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]), FirebaseModule, EntitlementModule, MeModule, AccountsModule, CategoriesModule, TransactionsModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
