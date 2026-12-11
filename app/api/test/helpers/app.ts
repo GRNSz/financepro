@@ -24,13 +24,16 @@ class TestFirebaseService extends FirebaseService {
   }
 }
 
-export async function createTestApp(): Promise<INestApplication> {
-  const mod = await Test.createTestingModule({ imports: [AppModule] })
+export async function createTestApp(
+  overrides: Array<[token: unknown, value: unknown]> = [],
+): Promise<INestApplication> {
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(FirebaseService)
     .useValue(new TestFirebaseService())
     .overrideGuard(ThrottlerGuard)
-    .useValue({ canActivate: () => true })
-    .compile();
+    .useValue({ canActivate: () => true });
+  for (const [token, value] of overrides) builder.overrideProvider(token as any).useValue(value);
+  const mod = await builder.compile();
   const app = mod.createNestApplication({ rawBody: true, bodyParser: false });
   configureApp(app, { allowedOrigin: 'https://app.example' });
   await app.init();
