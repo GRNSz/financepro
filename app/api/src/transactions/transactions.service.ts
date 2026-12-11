@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { FieldValue } from 'firebase-admin/firestore';
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { EntitlementService } from '../entitlement/entitlement.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
@@ -45,9 +46,14 @@ export class TransactionsService {
   }
 
   /** Conta e categoria devem ser do usuário (404), a conta não pode estar arquivada e o tipo deve bater. */
-  private async assertRefs(uid: string, t: Pick<Transaction, 'type' | 'accountId' | 'categoryId'>) {
+  private async assertRefs(
+    uid: string,
+    t: Pick<Transaction, 'type' | 'accountId' | 'categoryId'>,
+    opts: { allowArchivedAccount?: boolean } = {},
+  ) {
     const account = await this.accounts.getOrThrow(uid, t.accountId);
-    if (account.archived) throw new BadRequestException('Conta arquivada.');
+    // Lançamentos antigos de uma conta arquivada continuam editáveis; só não se pode mover algo PARA ela.
+    if (account.archived && !opts.allowArchivedAccount) throw new BadRequestException('Conta arquivada.');
     const category = await this.categories.getOrThrow(uid, t.categoryId);
     if (category.type !== t.type) throw new BadRequestException('Categoria incompatível com o tipo do lançamento.');
   }
@@ -90,10 +96,17 @@ export class TransactionsService {
 
   async update(uid: string, id: string, dto: UpdateTransactionDto): Promise<Transaction> {
     const current = await this.getOrThrow(uid, id);
-    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    const { note, ...rest } = dto;
+    const patch = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null));
     const merged = { ...current, ...patch } as Transaction;
-    await this.assertRefs(uid, merged);
-    await this.col(uid).doc(id).update({ ...patch, month: merged.date.slice(0, 7) });
+    await this.assertRefs(uid, merged, { allowArchivedAccount: merged.accountId === current.accountId });
+    await this.col(uid)
+      .doc(id)
+      .update({
+        ...patch,
+        ...(note === undefined ? {} : { note: note ? note : FieldValue.delete() }),
+        month: merged.date.slice(0, 7),
+      });
     return this.getOrThrow(uid, id);
   }
 

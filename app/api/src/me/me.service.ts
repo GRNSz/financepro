@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadGatewayException, Inject, Injectable } from '@nestjs/common';
+import type Stripe from 'stripe';
+import { STRIPE } from '../billing/stripe.provider.js';
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { EntitlementService } from '../entitlement/entitlement.service.js';
 import type { AuthUser } from '../auth/current-user.decorator.js';
@@ -9,6 +11,7 @@ export class MeService {
   constructor(
     private readonly firebase: FirebaseService,
     private readonly entitlement: EntitlementService,
+    @Inject(STRIPE) private readonly stripe: Stripe,
   ) {}
 
   async getProfile(user: AuthUser) {
@@ -47,8 +50,22 @@ export class MeService {
 
   async deleteAccount(uid: string): Promise<void> {
     const db = this.firebase.db();
+    await this.cancelBilling(uid); // se falhar, nada é apagado: o usuário nunca fica sem conta e ainda cobrado
     await db.recursiveDelete(db.collection('users').doc(uid));
     await db.collection('subscriptions').doc(uid).delete();
     await this.firebase.auth().deleteUser(uid);
+  }
+
+  /** Excluir o cliente no Stripe cancela suas assinaturas imediatamente. */
+  private async cancelBilling(uid: string): Promise<void> {
+    const snap = await this.firebase.db().collection('subscriptions').doc(uid).get();
+    const customerId = snap.data()?.stripeCustomerId as string | undefined;
+    if (!customerId) return;
+    try {
+      await this.stripe.customers.del(customerId);
+    } catch (e) {
+      if ((e as { code?: string }).code === 'resource_missing') return; // já não existe no Stripe
+      throw new BadGatewayException('Não foi possível cancelar sua assinatura agora. Nada foi excluído; tente novamente.');
+    }
   }
 }

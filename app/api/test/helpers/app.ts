@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { UserThrottlerGuard } from '../../src/throttler.guard.js';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
@@ -26,12 +26,13 @@ class TestFirebaseService extends FirebaseService {
 
 export async function createTestApp(
   overrides: Array<[token: unknown, value: unknown]> = [],
+  opts: { throttle?: boolean } = {},
 ): Promise<INestApplication> {
   const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(FirebaseService)
     .useValue(new TestFirebaseService())
-    .overrideGuard(ThrottlerGuard)
-    .useValue({ canActivate: () => true });
+    ;
+  if (!opts.throttle) builder.overrideGuard(UserThrottlerGuard).useValue({ canActivate: () => true });
   for (const [token, value] of overrides) builder.overrideProvider(token as any).useValue(value);
   const mod = await builder.compile();
   const app = mod.createNestApplication({ rawBody: true, bodyParser: false });

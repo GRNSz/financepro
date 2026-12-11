@@ -24,6 +24,11 @@ export class BillingService {
     if ((await this.entitlement.getPlan(user.uid)) === 'premium') {
       throw new ConflictException({ code: 'ALREADY_PREMIUM', message: 'Você já é Premium.' });
     }
+    const existing = (await this.firebase.db().collection('subscriptions').doc(user.uid).get()).data();
+    if (existing && ['past_due', 'unpaid'].includes(existing.status)) {
+      // Ainda é uma assinatura viva (cobrança pendente): outra criaria cobrança em dobro.
+      throw new ConflictException({ code: 'SUBSCRIPTION_EXISTS', message: 'Você já tem uma assinatura com pagamento pendente. Regularize em Gerenciar assinatura.' });
+    }
     const price = interval === 'year' ? this.env.stripePriceYearly : this.env.stripePriceMonthly;
     if (!price) throw new ServiceUnavailableException('Assinatura indisponível no momento.');
     const customer = await this.customerId(user.uid);

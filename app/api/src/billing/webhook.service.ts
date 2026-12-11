@@ -1,6 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type Stripe from 'stripe';
 import { FirebaseService } from '../firebase/firebase.service.js';
+import { STRIPE } from './stripe.provider.js';
+
+/** Assinatura encerrada: pode ser substituída por uma nova. */
+const TERMINAL = new Set(['canceled', 'incomplete_expired']);
 
 export type WebhookResult = 'processed' | 'duplicate' | 'ignored';
 
@@ -32,9 +36,27 @@ export function subscriptionToRecord(sub: Stripe.Subscription): SubscriptionReco
 
 @Injectable()
 export class WebhookService {
-  private readonly log = new Logger(WebhookService.name);
+  constructor(
+    private readonly firebase: FirebaseService,
+    @Inject(STRIPE) private readonly stripe: Stripe,
+  ) {}
 
-  constructor(private readonly firebase: FirebaseService) {}
+  private async userExists(uid: string): Promise<boolean> {
+    return (await this.firebase.db().collection('users').doc(uid).get()).exists;
+  }
+
+  /**
+   * O Stripe não garante a ordem de entrega (e eventos do mesmo segundo empatam), então o evento é só um
+   * aviso: o estado gravado é sempre o ATUAL, relido da API. Se a assinatura não existir mais, usa o payload.
+   */
+  private async currentState(sub: Stripe.Subscription): Promise<Stripe.Subscription> {
+    try {
+      return await this.stripe.subscriptions.retrieve(sub.id);
+    } catch (e) {
+      if ((e as { code?: string }).code === 'resource_missing') return sub;
+      throw e; // erro transitório: o Stripe reenvia o evento
+    }
+  }
 
   async handle(event: Stripe.Event): Promise<WebhookResult> {
     switch (event.type) {
@@ -53,7 +75,7 @@ export class WebhookService {
   private async onCheckoutCompleted(event: Stripe.Event): Promise<WebhookResult> {
     const session = event.data.object as Stripe.Checkout.Session;
     const uid = session.client_reference_id;
-    if (!uid) return this.record(event, null);
+    if (!uid || !(await this.userExists(uid))) return this.record(event, null);
     return this.record(event, (tx, subRef) => {
       tx.set(
         subRef(uid),
@@ -66,15 +88,19 @@ export class WebhookService {
   private async onSubscription(event: Stripe.Event): Promise<WebhookResult> {
     const sub = event.data.object as Stripe.Subscription;
     const uid = (sub.metadata?.uid as string | undefined) ?? (await this.uidByCustomer(idOf(sub.customer)));
-    if (!uid) return this.record(event, null);
-    const record = subscriptionToRecord(sub);
-    if (event.type === 'customer.subscription.deleted') record.status = 'canceled';
+    // Sem usuário (ou conta já excluída): não recria assinatura órfã.
+    if (!uid || !(await this.userExists(uid))) return this.record(event, null);
+    const fresh = await this.currentState(sub);
+    const record = subscriptionToRecord(fresh);
+    if (event.type === 'customer.subscription.deleted' && fresh === sub) record.status = 'canceled';
 
     return this.record(event, async (tx, subRef) => {
       const ref = subRef(uid);
-      const current = await tx.get(ref);
-      const last = (current.data()?.lastEventCreated as number | undefined) ?? 0;
-      if (event.created < last) return 'ignored';
+      const stored = (await tx.get(ref)).data();
+      // Evento de OUTRA assinatura não sobrescreve a vigente, a menos que a vigente já tenha terminado.
+      if (stored?.stripeSubscriptionId && stored.stripeSubscriptionId !== fresh.id && !TERMINAL.has(stored.status)) {
+        return 'ignored';
+      }
       tx.set(ref, { ...record, lastEventCreated: event.created }, { merge: true });
     });
   }

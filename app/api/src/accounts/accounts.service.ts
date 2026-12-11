@@ -36,22 +36,25 @@ export class AccountsService {
     return { id: snap.id, ...(snap.data() as Omit<Account, 'id'>) };
   }
 
-  async create(uid: string, dto: CreateAccountDto): Promise<Account> {
+  private async assertRoomForActive(uid: string): Promise<void> {
     const { maxActiveAccounts } = await this.entitlement.limitsFor(uid);
-    if (maxActiveAccounts !== null) {
-      const active = (await this.list(uid, false)).length;
-      if (active >= maxActiveAccounts) {
-        throw new ForbiddenException({ code: 'LIMIT_ACCOUNTS', message: 'Limite de contas do plano grátis atingido.' });
-      }
+    if (maxActiveAccounts === null) return;
+    if ((await this.list(uid, false)).length >= maxActiveAccounts) {
+      throw new ForbiddenException({ code: 'LIMIT_ACCOUNTS', message: 'Limite de contas do plano grátis atingido.' });
     }
+  }
+
+  async create(uid: string, dto: CreateAccountDto): Promise<Account> {
+    await this.assertRoomForActive(uid);
     const data = { name: dto.name, initialBalanceCents: dto.initialBalanceCents, archived: false };
     const ref = await this.col(uid).add(data);
     return { id: ref.id, ...data };
   }
 
   async update(uid: string, id: string, dto: UpdateAccountDto): Promise<Account> {
-    await this.getOrThrow(uid, id);
-    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    const current = await this.getOrThrow(uid, id);
+    if (dto.archived === false && current.archived) await this.assertRoomForActive(uid); // restaurar ocupa uma vaga
+    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined && v !== null));
     if (Object.keys(patch).length) await this.col(uid).doc(id).update(patch);
     return this.getOrThrow(uid, id);
   }

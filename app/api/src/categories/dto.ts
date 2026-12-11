@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsIn, IsString, Length, Matches } from 'class-validator';
+import { OptionalNonNull } from '../common/optional-non-null.js';
 import { Transform } from 'class-transformer';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -11,6 +12,6 @@ export class CreateCategoryDto {
 }
 
 export class UpdateCategoryDto {
-  @IsOptional() @Transform(trim) @IsString() @Length(1, 30) name?: string;
-  @IsOptional() @Matches(HEX) color?: string;
+  @OptionalNonNull() @Transform(trim) @IsString() @Length(1, 30) name?: string;
+  @OptionalNonNull() @Matches(HEX) color?: string;
 }

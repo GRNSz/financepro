@@ -39,7 +39,7 @@ export class CategoriesService {
 
   async update(uid: string, id: string, dto: UpdateCategoryDto): Promise<Category> {
     await this.getOrThrow(uid, id);
-    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined && v !== null));
     if (Object.keys(patch).length) await this.userRef(uid).collection('categories').doc(id).update(patch);
     return this.getOrThrow(uid, id);
   }
