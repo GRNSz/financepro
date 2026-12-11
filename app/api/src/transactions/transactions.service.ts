@@ -131,12 +131,13 @@ export class TransactionsService {
       [
         t.date,
         t.type,
-        (t.amountCents / 100).toFixed(2),
+        (t.amountCents / 100).toFixed(2).replace('.', ','),
         toCsvCell(catName.get(t.categoryId) ?? ''),
         toCsvCell(accName.get(t.accountId) ?? ''),
         toCsvCell(t.note ?? ''),
-      ].join(','),
+      ].join(';'),
     );
-    return ['date,type,amount,category,account,note', ...rows].join('\n') + '\n';
+    // BOM + ';' + decimal com vírgula: abre corretamente no Excel em português.
+    return '\uFEFF' + ['date;type;amount;category;account;note', ...rows].join('\r\n') + '\r\n';
   }
 }

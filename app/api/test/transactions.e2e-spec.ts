@@ -106,9 +106,9 @@ describe('/transactions (e2e, emulator)', () => {
     await getDb(app).collection('subscriptions').doc(uid).set({ status: 'active', currentPeriodEnd: Date.now() + DAY });
     const res = await api.get(`/transactions/export.csv?month=${cur}`).expect(200);
     expect(res.headers['content-type']).toContain('text/csv');
-    const lines = res.text.trim().split('\n');
-    expect(lines[0]).toBe('date,type,amount,category,account,note');
+    const lines = res.text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    expect(lines[0]).toBe('date;type;amount;category;account;note');
     expect(lines[1]).toContain("'=HYPERLINK");
-    expect(lines[1].startsWith(`${cur}-10,expense,12.50,Alimentação,Carteira,`)).toBe(true);
+    expect(lines[1].startsWith(`${cur}-10;expense;12,50;Alimentação;Carteira;`)).toBe(true);
   });
 });

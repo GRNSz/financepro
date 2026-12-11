@@ -8,7 +8,7 @@ describe('toCsvCell', () => {
     expect(toCsvCell('=HYPERLINK("x")')).toContain("'=HYPERLINK");
   });
   it('escapes commas, quotes and newlines', () => {
-    expect(toCsvCell('a,"b"')).toBe('"a,""b"""');
+    expect(toCsvCell('a;"b"')).toBe('"a;""b"""');
     expect(toCsvCell('l1\nl2')).toBe('"l1\nl2"');
   });
   it('leaves plain text untouched', () => {
