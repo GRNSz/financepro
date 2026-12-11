@@ -1,3 +1,4 @@
+import { environment } from '../../environments/environment';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -21,9 +22,9 @@ describe('authInterceptor', () => {
   });
 
   it('adds the Bearer token to /api calls', async () => {
-    http.get('/api/me').subscribe();
+    http.get(`${environment.apiBase}/me`).subscribe();
     await new Promise((r) => setTimeout(r));
-    const req = ctrl.expectOne('/api/me');
+    const req = ctrl.expectOne(`${environment.apiBase}/me`);
     expect(req.request.headers.get('Authorization')).toBe('Bearer tok123');
   });
 

@@ -8,7 +8,15 @@
       @for (c of group.list; track c.id) {
         <li>
           <span class="dot" [style.background]="c.color" aria-hidden="true"></span>
+          @if (editId() === c.id) {
+            <form class="edit grow" (submit)="$event.preventDefault(); saveEdit()">
+              <input aria-label="Nome da categoria" maxlength="30" autocomplete="off" data-test="edit-name" [value]="editName()" (input)="editName.set($any($event.target).value)" />
+              <button type="button" class="text-btn" (click)="editId.set(null)">Cancelar</button>
+              <button type="submit" class="btn primary" data-test="save-edit" [disabled]="busy() || !editName().trim()">Salvar</button>
+            </form>
+          } @else {
           <span class="grow">{{ c.name }}</span>
+          <button type="button" class="text-btn" [attr.data-category-edit]="c.id" [attr.aria-label]="'Renomear ' + c.name" (click)="startEdit(c)">Renomear</button>
           @if (confirmId() === c.id) {
             <span class="confirm">
               <button type="button" class="text-btn" (click)="confirmId.set(null)">Cancelar</button>
@@ -16,6 +24,7 @@
             </span>
           } @else {
             <button type="button" class="text-btn text-danger" [attr.data-category-delete]="c.id" [attr.aria-label]="'Excluir ' + c.name" (click)="confirmId.set(c.id)">Excluir</button>
+          }
           }
         </li>
       }

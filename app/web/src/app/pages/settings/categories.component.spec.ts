@@ -37,4 +37,17 @@ describe('CategoriesComponent', () => {
     await settle(fixture);
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('tem lançamentos e não pode ser excluída');
   });
+
+  it('renames a category', async () => {
+    const updateCategory = vi.fn(async () => ({}));
+    const { fixture, el } = setup({ updateCategory, listCategories: vi.fn(async () => []) });
+    el.querySelector<HTMLButtonElement>('[data-category-edit="exp-lazer"]')!.click();
+    fixture.detectChanges();
+    const name = el.querySelector<HTMLInputElement>('[data-test="edit-name"]')!;
+    name.value = 'Diversão';
+    name.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('form.edit')!.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    expect(updateCategory).toHaveBeenCalledWith('exp-lazer', { name: 'Diversão' });
+  });
 });

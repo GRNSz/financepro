@@ -21,6 +21,8 @@ export class CategoriesComponent {
   readonly error = signal<string | null>(null);
   readonly confirmId = signal<string | null>(null);
   readonly busy = signal(false);
+  readonly editId = signal<string | null>(null);
+  readonly editName = signal('');
   readonly expenses = computed(() => this.store.categories().filter((c) => c.type === 'expense'));
   readonly incomes = computed(() => this.store.categories().filter((c) => c.type === 'income'));
 
@@ -35,6 +37,29 @@ export class CategoriesComponent {
       await this.store.refreshCategories();
     } catch (e) {
       this.error.set((e as Error).message || 'Não foi possível criar a categoria.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  startEdit(c: { id: string; name: string }) {
+    this.editId.set(c.id);
+    this.editName.set(c.name);
+    this.error.set(null);
+  }
+
+  async saveEdit() {
+    const id = this.editId();
+    const name = this.editName().trim();
+    if (!id || !name || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.updateCategory(id, { name });
+      this.editId.set(null);
+      await this.store.refreshCategories();
+    } catch (e) {
+      this.error.set((e as Error).message || 'Não foi possível renomear a categoria.');
     } finally {
       this.busy.set(false);
     }

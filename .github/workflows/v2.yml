@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, rebuild-v2]
     paths: ['app/**', '.github/workflows/v2.yml']
+  workflow_dispatch: # o deploy só roda quando disparado manualmente
   pull_request:
     paths: ['app/**']
 
@@ -50,7 +51,7 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read

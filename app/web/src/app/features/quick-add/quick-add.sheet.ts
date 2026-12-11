@@ -99,7 +99,7 @@ export class QuickAddSheet {
         accountId: this.accountId(), categoryId: this.categoryId(), ...(note ? { note } : {}),
       };
       const editing = this.store.editing();
-      if (editing) await this.api.updateTransaction(editing.id, { ...dto, note: note || undefined });
+      if (editing) await this.api.updateTransaction(editing.id, { ...dto, note });
       else await this.api.createTransaction(dto);
       localStorage.setItem(`fp.lastCategory.${this.type()}`, this.categoryId());
       localStorage.setItem('fp.lastAccount', this.accountId());

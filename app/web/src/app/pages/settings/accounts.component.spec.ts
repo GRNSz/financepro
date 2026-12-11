@@ -69,4 +69,20 @@ describe('AccountsComponent', () => {
     await settle(fixture);
     expect(archive).toHaveBeenCalledWith('a1');
   });
+
+  it('renames an account and sets its initial balance', async () => {
+    const updateAccount = vi.fn(async () => ({}));
+    const { fixture, el } = setup({ updateAccount, listAccounts: vi.fn(async () => []) });
+    el.querySelector<HTMLButtonElement>('[data-test="edit"]')!.click();
+    fixture.detectChanges();
+    const name = el.querySelector<HTMLInputElement>('[data-test="edit-name"]')!;
+    name.value = 'Carteira nova';
+    name.dispatchEvent(new Event('input'));
+    const bal = el.querySelector<HTMLInputElement>('[data-test="edit-balance"]')!;
+    bal.value = '-1.234,50';
+    bal.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('form.edit')!.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    expect(updateAccount).toHaveBeenCalledWith('a1', { name: 'Carteira nova', initialBalanceCents: -123450 });
+  });
 });

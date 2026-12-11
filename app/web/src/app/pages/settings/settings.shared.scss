@@ -5,6 +5,7 @@ li { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; padd
 li + li { border-top: 1px solid var(--line); }
 .grow { flex: 1; min-width: 0; }
 .sub { color: var(--ink-3); font-size: var(--fs-xs); display: block; }
+form.edit { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
 form.add { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: flex-end; }
 .field { display: flex; flex-direction: column; gap: var(--s-1); flex: 1; min-width: 150px; }
 label { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
