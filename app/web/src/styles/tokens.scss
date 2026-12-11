@@ -1,0 +1,34 @@
+/* Tokens de design — FinancePro v2.
+   Direção: névoa fria + tinta + UM destaque índigo. Só a receita tem cor própria (verde, com sinal +);
+   a despesa usa a cor da tinta com sinal −, para o app não "gritar" vermelho a cada gasto.
+   Contrastes verificados para AA sobre --surface e --bg. */
+:root {
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --ink: #1b1f2a;
+  --ink-2: #4a5262;
+  --ink-3: #5c6578;
+  --line: #e1e5ea;
+  --accent: #3b3fd8;
+  --accent-ink: #ffffff;
+  --accent-soft: #ececfc;
+  --income: #17794f;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+
+  --font: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.9375rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.75rem;
+  --fs-hero: clamp(2.5rem, 9vw, 3.5rem);
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px;
+  --r-control: 12px;
+  --r-card: 18px;
+  --r-pill: 999px;
+  --touch: 48px; /* alvo de toque mínimo (≥ 44px) */
+  --nav-h: 64px;
+  --shadow-sheet: 0 -8px 32px rgba(27, 31, 42, 0.14);
+}

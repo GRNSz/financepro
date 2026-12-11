@@ -1,0 +1,27 @@
+<section id="plano" aria-labelledby="plan-title">
+  <h2 id="plan-title">Plano</h2>
+  @if (returnedFromCheckout() && store.me()?.plan !== 'premium') {
+    <p class="notice">Obrigado! Estamos confirmando seu pagamento. Pode levar alguns segundos.</p>
+  } @else if (returnedFromCheckout()) {
+    <p class="notice">Obrigado! Seu Premium está ativo.</p>
+  }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+  @if (store.me()?.plan === 'premium') {
+    <div class="card">
+      <p class="status"><strong>Premium ativo</strong></p>
+      <p class="sub">Contas ilimitadas, histórico completo e exportação em CSV.</p>
+      <button type="button" class="btn" data-test="manage" [disabled]="busy()" (click)="manage()">Gerenciar assinatura</button>
+    </div>
+  } @else {
+    <div class="card">
+      <p class="status"><strong>Plano grátis</strong></p>
+      <p class="sub">Lançamentos e categorias ilimitados, até 2 contas e histórico de 12 meses.</p>
+      <p class="pitch">O Premium libera contas ilimitadas, histórico completo e exportação em CSV. Cancele quando quiser.</p>
+      <div class="buttons">
+        <button type="button" class="btn primary" data-test="subscribe-month" [disabled]="busy()" (click)="subscribe('month')">Assinar por mês</button>
+        <button type="button" class="btn" data-test="subscribe-year" [disabled]="busy()" (click)="subscribe('year')">Assinar por ano</button>
+      </div>
+    </div>
+  }
+</section>

@@ -1,0 +1,82 @@
+@if (store.sheetOpen()) {
+  <div class="backdrop" (click)="close()"></div>
+  <section
+    #dialog
+    class="sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="qa-title"
+    (keydown)="onKeydown($event)"
+  >
+    <header>
+      <h2 id="qa-title">{{ store.editing() ? 'Editar lançamento' : 'Novo lançamento' }}</h2>
+      <button type="button" class="close" aria-label="Fechar" (click)="close()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+
+    <form (submit)="$event.preventDefault(); submit()" novalidate>
+      <div class="seg" role="group" aria-label="Tipo de lançamento">
+        <button type="button" data-test="type-expense" [attr.aria-pressed]="type() === 'expense'" (click)="setType('expense')">Despesa</button>
+        <button type="button" data-test="type-income" [attr.aria-pressed]="type() === 'income'" (click)="setType('income')">Receita</button>
+      </div>
+
+      <div class="amount">
+        <label for="amount" class="sr-only">Valor</label>
+        <span class="cur" aria-hidden="true">R$</span>
+        <input
+          #amountInput
+          id="amount"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="0,00"
+          [value]="amountText()"
+          (input)="amountText.set($any($event.target).value)"
+        />
+      </div>
+
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+      }
+
+      <fieldset class="cats">
+        <legend class="sr-only">Categoria</legend>
+        @for (c of categories(); track c.id) {
+          <button
+            type="button"
+            class="chip"
+            [attr.data-category]="c.id"
+            [attr.aria-pressed]="categoryId() === c.id"
+            (click)="categoryId.set(c.id)"
+          >
+            <span class="dot" [style.background]="c.color" aria-hidden="true"></span>{{ c.name }}
+          </button>
+        }
+      </fieldset>
+
+      <div class="row">
+        <div class="field">
+          <label for="date">Data</label>
+          <input id="date" type="date" [value]="date()" (input)="date.set($any($event.target).value)" />
+        </div>
+        @if (accounts().length > 1) {
+          <div class="field">
+            <label for="account">Conta</label>
+            <select id="account" [value]="accountId()" (change)="accountId.set($any($event.target).value)">
+              @for (a of accounts(); track a.id) {
+                <option [value]="a.id" [selected]="a.id === accountId()">{{ a.name }}</option>
+              }
+            </select>
+          </div>
+        }
+      </div>
+
+      <div class="field">
+        <label for="note">Nota (opcional)</label>
+        <input id="note" maxlength="140" autocomplete="off" [value]="note()" (input)="note.set($any($event.target).value)" />
+      </div>
+
+      <button type="submit" class="save" [disabled]="busy()">Salvar</button>
+    </form>
+  </section>
+}

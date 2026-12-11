@@ -1,0 +1,52 @@
+<section aria-labelledby="accounts-title">
+  <h2 id="accounts-title">Contas</h2>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  <ul>
+    @for (a of active(); track a.id) {
+      <li>
+        @if (editId() === a.id) {
+          <form class="edit grow" (submit)="$event.preventDefault(); saveEdit()">
+            <input aria-label="Nome da conta" maxlength="40" autocomplete="off" data-test="edit-name" [value]="editName()" (input)="editName.set($any($event.target).value)" />
+            <input aria-label="Saldo inicial" inputmode="decimal" data-test="edit-balance" [value]="editBalance()" (input)="editBalance.set($any($event.target).value)" />
+            <button type="button" class="text-btn" (click)="editId.set(null)">Cancelar</button>
+            <button type="submit" class="btn primary" data-test="save-edit" [disabled]="busy() || !editName().trim()">Salvar</button>
+          </form>
+        } @else {
+        <span class="grow">{{ a.name }}<span class="sub">Saldo inicial {{ formatMoney(a.initialBalanceCents) }}</span></span>
+        <button type="button" class="text-btn" data-test="edit" (click)="startEdit(a)">Editar</button>
+        @if (confirmId() === a.id) {
+          <span class="confirm">
+            <span class="sub">Arquivar esta conta?</span>
+            <button type="button" class="text-btn" (click)="confirmId.set(null)">Cancelar</button>
+            <button type="button" class="btn danger" data-test="confirm-archive" [disabled]="busy()" (click)="archive(a.id)">Arquivar</button>
+          </span>
+        } @else {
+          <button type="button" class="text-btn" data-test="archive" (click)="confirmId.set(a.id)">Arquivar</button>
+        }
+        }
+      </li>
+    }
+  </ul>
+  @if (archived().length) {
+    <p class="sub group">Arquivadas</p>
+    <ul data-test="archived-list">
+      @for (a of archived(); track a.id) {
+        <li>
+          <span class="grow">{{ a.name }}</span>
+          <button type="button" class="text-btn" [attr.data-restore]="a.id" [disabled]="busy()" (click)="restore(a.id)">Restaurar</button>
+        </li>
+      }
+    </ul>
+  }
+  <form class="add" (submit)="$event.preventDefault(); add()">
+    <div class="field">
+      <label for="account-name">Nova conta</label>
+      <input id="account-name" maxlength="40" autocomplete="off" [value]="name()" (input)="name.set($any($event.target).value)" />
+    </div>
+    <div class="field">
+      <label for="account-balance">Saldo inicial (opcional)</label>
+      <input id="account-balance" inputmode="decimal" autocomplete="off" placeholder="0,00" [value]="balanceText()" (input)="balanceText.set($any($event.target).value)" />
+    </div>
+    <button type="submit" class="btn primary" [disabled]="busy() || !name().trim()">Adicionar</button>
+  </form>
+</section>

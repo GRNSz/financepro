@@ -1,0 +1,13 @@
+:host { display: block; }
+h1 { font-size: var(--fs-lg); font-weight: 700; margin-bottom: var(--s-5); }
+app-accounts, app-categories, app-plan { margin-bottom: var(--s-6); }
+.account { display: flex; flex-direction: column; gap: var(--s-3); align-items: flex-start; }
+h2 { font-size: var(--fs-md); font-weight: 700; }
+.btn { min-height: var(--touch); padding: 0 var(--s-4); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--surface); font-weight: 600; }
+.danger-outline { color: var(--danger); border-color: var(--danger); }
+.danger { background: var(--danger); border-color: var(--danger); color: #fff; &:disabled { opacity: 0.5; } }
+.danger-box { background: var(--surface); border: 1px solid var(--danger); border-radius: var(--r-card); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); width: 100%; }
+label { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+input { min-height: var(--touch); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 var(--s-3); }
+.row { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.error { background: var(--danger-soft); color: var(--danger); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); font-size: var(--fs-sm); }

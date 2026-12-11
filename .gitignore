@@ -5,3 +5,6 @@ scratch/
 playstore_deployment_plan.md
 .firebase/
 
+firestore-debug.log
+ui-debug.log
+*.log

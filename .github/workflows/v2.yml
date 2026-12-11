@@ -1,0 +1,84 @@
+name: financepro-v2
+
+on:
+  push:
+    branches: [main, rebuild-v2]
+    paths: ['app/**', '.github/workflows/v2.yml']
+  workflow_dispatch: # o deploy só roda quando disparado manualmente
+  pull_request:
+    paths: ['app/**']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: 'app/**/package-lock.json' }
+      - uses: actions/setup-java@v4 # exigido pelo emulador do Firestore
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+        working-directory: app
+      - run: npm ci
+        working-directory: app/api
+      - run: npm ci
+        working-directory: app/web
+      - name: API — unitários
+        run: npx vitest run
+        working-directory: app/api
+      - name: API — e2e (emulador do Firestore)
+        run: npm run test:api:e2e
+        working-directory: app
+      - name: Regras do Firestore
+        run: npm run test:rules
+        working-directory: app
+      - name: Web — testes
+        run: npx ng test --watch=false
+        working-directory: app/web
+      - name: Web — build de produção
+        run: npx ng build
+        working-directory: app/web
+      - name: Web — index.html compatível com a CSP (sem script inline)
+        run: node scripts/check-csp.mjs
+        working-directory: app/web
+      - name: Auditoria de dependências (somente produção)
+        run: |
+          npm audit --omit=dev --audit-level=high --prefix app/api
+          npm audit --omit=dev --audit-level=high --prefix app/web
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation: sem chave JSON no repositório
+    env:
+      REGION: southamerica-east1
+      SERVICE: financepro-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy da API no Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --source app/api --region "$REGION" --project financeos-d033a \
+            --allow-unauthenticated --max-instances 5 \
+            --set-env-vars "ALLOWED_ORIGIN=${{ vars.APP_ORIGIN }},APP_URL=${{ vars.APP_ORIGIN }},STRIPE_PRICE_MONTHLY=${{ vars.STRIPE_PRICE_MONTHLY }},STRIPE_PRICE_YEARLY=${{ vars.STRIPE_PRICE_YEARLY }}" \
+            --set-secrets "STRIPE_SECRET_KEY=stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=stripe-webhook-secret:latest"
+      - name: Build do web
+        run: npm ci && npx ng build
+        working-directory: app/web
+      - name: Deploy do Hosting e das regras
+        run: |
+          npm ci
+          npx firebase deploy --only hosting,firestore:rules --project financeos-d033a
+        working-directory: app
