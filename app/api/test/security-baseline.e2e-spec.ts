@@ -22,6 +22,16 @@ describe('security baseline (e2e)', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
+  it('serves under /api when a global prefix is configured', async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const prefixed = mod.createNestApplication({ rawBody: true, bodyParser: false });
+    configureApp(prefixed, { allowedOrigin: 'https://app.example', globalPrefix: 'api' });
+    await prefixed.init();
+    await request(prefixed.getHttpServer()).get('/api/health').expect(200);
+    await request(prefixed.getHttpServer()).get('/health').expect(404);
+    await prefixed.close();
+  });
+
   it('does not allow a foreign origin via CORS', async () => {
     const res = await request(app.getHttpServer()).get('/health').set('Origin', 'https://evil.example');
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
