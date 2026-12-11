@@ -3,9 +3,13 @@
   "private": true,
   "scripts": {
     "emulators": "firebase emulators:start --only firestore --project demo-financepro",
-    "test:api:e2e": "firebase emulators:exec --only firestore --project demo-financepro \"npm --prefix api run test:e2e\""
+    "test:api:e2e": "firebase emulators:exec --only firestore --project demo-financepro \"npm --prefix api run test:e2e\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-financepro \"vitest run --root rules-test\""
   },
   "devDependencies": {
-    "firebase-tools": "^15.39.0"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.0",
+    "firebase-tools": "^15.39.0",
+    "vitest": "^5.1.2"
   }
 }
