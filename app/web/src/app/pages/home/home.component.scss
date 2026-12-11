@@ -1,0 +1,36 @@
+:host { display: block; }
+
+.month { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s-4); }
+h1 { font-size: var(--fs-md); font-weight: 700; text-transform: capitalize; }
+.nav { width: var(--touch); height: var(--touch); border: 0; background: none; border-radius: var(--r-pill); display: grid; place-items: center; color: var(--ink-2); }
+
+.hero { padding: var(--s-4) 0 var(--s-5); }
+.hero-label { color: var(--ink-2); font-size: var(--fs-sm); }
+.hero-value { font-size: var(--fs-hero); font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; margin: var(--s-1) 0 var(--s-4); }
+.flow { display: flex; gap: var(--s-6); margin: 0; }
+.flow dt { color: var(--ink-2); font-size: var(--fs-sm); }
+.flow dd { margin: 0; font-weight: 700; }
+.in { color: var(--income); }
+
+section + section { margin-top: var(--s-6); }
+h2 { font-size: var(--fs-md); font-weight: 700; margin-bottom: var(--s-3); }
+
+.bar { display: flex; gap: 2px; height: 14px; border-radius: var(--r-pill); overflow: hidden; margin-bottom: var(--s-4);
+  span { min-width: 4px; } }
+.legend, .recent ul { list-style: none; margin: 0; padding: 0; }
+.legend li, .recent li { display: flex; align-items: center; gap: var(--s-3); min-height: 48px; border-bottom: 1px solid var(--line); }
+.legend li:last-child, .recent li:last-child { border-bottom: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.name { flex: 1; }
+.pct { color: var(--ink-3); font-size: var(--fs-sm); width: 3ch; text-align: right; }
+.amt { font-weight: 600; min-width: 9ch; text-align: right; }
+
+.recent-head { display: flex; align-items: baseline; justify-content: space-between; a { font-size: var(--fs-sm); font-weight: 600; } }
+.what { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--ink-3); font-size: var(--fs-xs); }
+
+.empty { text-align: center; padding: var(--s-6) var(--s-4); background: var(--surface); border-radius: var(--r-card); p { color: var(--ink-2); } }
+.notice { background: var(--surface); border-radius: var(--r-control); padding: var(--s-4); color: var(--ink-2); display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); align-items: center; }
+.linklike { background: none; border: 0; color: var(--accent); font-weight: 600; text-decoration: underline; min-height: 44px; padding: 0 var(--s-2); }
+.loading { color: var(--ink-3); padding: var(--s-5) 0; }

@@ -1,0 +1,87 @@
+<header class="month">
+  <button type="button" class="nav" aria-label="Mês anterior" (click)="go(-1)">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+  </button>
+  <h1>{{ label() }}</h1>
+  <button type="button" class="nav" aria-label="Mês seguinte" (click)="go(1)">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  </button>
+</header>
+
+@switch (state()) {
+  @case ('limit') {
+    <p class="notice">
+      {{ limitMessage() }}
+      <a routerLink="/ajustes/plano">Ver o Premium</a>
+    </p>
+  }
+  @case ('error') {
+    <p class="notice" role="alert">
+      Não foi possível carregar este mês.
+      <button type="button" class="linklike" (click)="retry()">Tentar de novo</button>
+    </p>
+  }
+  @default {
+    @if (summary(); as s) {
+      <section class="hero" aria-label="Resumo do mês">
+        <p class="hero-label">Saldo do mês</p>
+        <p class="hero-value">{{ money(s.balanceCents) }}</p>
+        <dl class="flow">
+          <div><dt>Receitas</dt><dd class="in">{{ signed(s.incomeCents, 'income') }}</dd></div>
+          <div><dt>Despesas</dt><dd>{{ signed(s.expenseCents, 'expense') }}</dd></div>
+        </dl>
+      </section>
+
+      @if (isEmpty()) {
+        <section class="empty">
+          <h2>Nenhum lançamento neste mês</h2>
+          <p>Toque em + para lançar seu primeiro gasto.</p>
+        </section>
+      } @else {
+        @if (s.byCategory.length) {
+          <section class="spend">
+            <h2>Para onde foi</h2>
+            <div class="bar" role="img" [attr.aria-label]="'Despesas por categoria: ' + barLabel()">
+              @for (c of s.byCategory; track c.categoryId) {
+                <span [style.flex-grow]="c.totalCents" [style.background]="c.color"></span>
+              }
+            </div>
+            <ul class="legend">
+              @for (c of s.byCategory; track c.categoryId) {
+                <li>
+                  <span class="dot" [style.background]="c.color" aria-hidden="true"></span>
+                  <span class="name">{{ c.name }}</span>
+                  <span class="pct">{{ share(c.totalCents).toFixed(0) }}%</span>
+                  <span class="amt">{{ money(c.totalCents) }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (recent().length) {
+          <section class="recent">
+            <div class="recent-head">
+              <h2>Últimas movimentações</h2>
+              <a routerLink="/lancamentos">Ver todas</a>
+            </div>
+            <ul>
+              @for (t of recent(); track t.id) {
+                <li>
+                  <span class="dot" [style.background]="categoryColor(t.categoryId)" aria-hidden="true"></span>
+                  <span class="what">
+                    <span class="title">{{ t.note || categoryName(t.categoryId) }}</span>
+                    <span class="sub">{{ categoryName(t.categoryId) }} · {{ short(t.date) }}</span>
+                  </span>
+                  <span class="amt" [class.in]="t.type === 'income'">{{ signed(t.amountCents, t.type) }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    } @else {
+      <p class="loading" aria-live="polite">Carregando…</p>
+    }
+  }
+}
