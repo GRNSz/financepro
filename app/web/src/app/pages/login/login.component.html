@@ -1,0 +1,56 @@
+<main class="login">
+  <header class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="name">FinancePro</span>
+  </header>
+
+  <h1>{{ mode() === 'signin' ? 'Entre e lance seus gastos' : 'Crie sua conta' }}</h1>
+  <p class="lead">Seu dinheiro do mês, em um só lugar.</p>
+
+  <button type="button" class="btn btn-google" data-test="google" [disabled]="busy()" (click)="withGoogle()">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.66-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.57-5.17 3.57-8.81z"/>
+      <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.95-2.92l-3.88-3a7.2 7.2 0 0 1-10.7-3.78H1.4v3.1A12 12 0 0 0 12 24z"/>
+      <path fill="#FBBC05" d="M5.37 14.3a7.2 7.2 0 0 1 0-4.6v-3.1H1.4a12 12 0 0 0 0 10.8z"/>
+      <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.6 4.58 1.8l3.44-3.44A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.4 6.6l3.97 3.1A7.2 7.2 0 0 1 12 4.77z"/>
+    </svg>
+    Continuar com Google
+  </button>
+
+  <p class="or" aria-hidden="true"><span>ou</span></p>
+
+  <form (submit)="$event.preventDefault(); submit()" novalidate>
+    <div class="field">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="email" inputmode="email" [value]="email()" (input)="email.set($any($event.target).value)" />
+    </div>
+    <div class="field">
+      <label for="password">Senha</label>
+      <input
+        id="password"
+        type="password"
+        [attr.autocomplete]="mode() === 'signin' ? 'current-password' : 'new-password'"
+        [value]="password()"
+        (input)="password.set($any($event.target).value)"
+      />
+      @if (mode() === 'signup') {
+        <small class="hint">Pelo menos 6 caracteres.</small>
+      }
+    </div>
+
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+
+    <button type="submit" class="btn btn-primary" [disabled]="!valid() || busy()">
+      {{ mode() === 'signin' ? 'Entrar' : 'Criar conta' }}
+    </button>
+  </form>
+
+  <p class="switch">
+    {{ mode() === 'signin' ? 'Ainda não tem conta?' : 'Já tem conta?' }}
+    <button type="button" class="link" data-test="toggle-mode" (click)="toggleMode()">
+      {{ mode() === 'signin' ? 'Criar conta' : 'Entrar' }}
+    </button>
+  </p>
+</main>
