@@ -1,5 +1,7 @@
 import { Controller, Get, Post } from '@nestjs/common';
+import { Public } from '../auth/public.decorator.js';
 
+@Public()
 @Controller('health')
 export class HealthController {
   @Get()
