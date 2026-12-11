@@ -19,6 +19,7 @@ export class LoginComponent {
   readonly password = signal('');
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  readonly resetMessage = signal<string | null>(null);
 
   readonly valid = computed(
     () => EMAIL_RE.test(this.email().trim()) && this.password().length >= (this.mode() === 'signup' ? 6 : 1),
@@ -27,6 +28,22 @@ export class LoginComponent {
   toggleMode() {
     this.mode.update((m) => (m === 'signin' ? 'signup' : 'signin'));
     this.error.set(null);
+    this.resetMessage.set(null);
+  }
+
+  async forgotPassword() {
+    const email = this.email().trim();
+    this.error.set(null);
+    if (!EMAIL_RE.test(email)) {
+      this.resetMessage.set('Digite seu e-mail acima para receber o link.');
+      return;
+    }
+    try {
+      await this.auth.sendPasswordReset(email);
+    } catch {
+      // Mesma resposta de sucesso: não revela se o e-mail tem conta.
+    }
+    this.resetMessage.set('Se houver uma conta com esse e-mail, enviamos um link para redefinir a senha.');
   }
 
   async withGoogle() {

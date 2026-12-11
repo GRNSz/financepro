@@ -17,6 +17,17 @@
       </li>
     }
   </ul>
+  @if (archived().length) {
+    <p class="sub group">Arquivadas</p>
+    <ul data-test="archived-list">
+      @for (a of archived(); track a.id) {
+        <li>
+          <span class="grow">{{ a.name }}</span>
+          <button type="button" class="text-btn" [attr.data-restore]="a.id" [disabled]="busy()" (click)="restore(a.id)">Restaurar</button>
+        </li>
+      }
+    </ul>
+  }
   <form class="add" (submit)="$event.preventDefault(); add()">
     <div class="field">
       <label for="account-name">Nova conta</label>

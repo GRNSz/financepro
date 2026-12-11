@@ -62,7 +62,7 @@ export class ApiService {
     return this.call(this.http.get<Account[]>(`${this.base}/accounts`, { params: { archived: includeArchived } }));
   }
   createAccount(dto: { name: string; initialBalanceCents: number }) { return this.call(this.http.post<Account>(`${this.base}/accounts`, dto)); }
-  updateAccount(id: string, dto: { name?: string; initialBalanceCents?: number }) { return this.call(this.http.patch<Account>(`${this.base}/accounts/${id}`, dto)); }
+  updateAccount(id: string, dto: { name?: string; initialBalanceCents?: number; archived?: boolean }) { return this.call(this.http.patch<Account>(`${this.base}/accounts/${id}`, dto)); }
   archiveAccount(id: string) { return this.call(this.http.delete<void>(`${this.base}/accounts/${id}`)); }
 
   listCategories() { return this.call(this.http.get<Category[]>(`${this.base}/categories`)); }

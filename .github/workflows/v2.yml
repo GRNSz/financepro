@@ -40,6 +40,9 @@ jobs:
       - name: Web — build de produção
         run: npx ng build
         working-directory: app/web
+      - name: Web — index.html compatível com a CSP (sem script inline)
+        run: node scripts/check-csp.mjs
+        working-directory: app/web
       - name: Auditoria de dependências (somente produção)
         run: |
           npm audit --omit=dev --audit-level=high --prefix app/api

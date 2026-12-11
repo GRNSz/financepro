@@ -5,6 +5,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as fbSignOut,
@@ -43,6 +44,10 @@ export class AuthService {
 
   async signUpWithEmail(email: string, password: string): Promise<void> {
     await createUserWithEmailAndPassword(this.auth, email, password);
+  }
+
+  async sendPasswordReset(email: string): Promise<void> {
+    await sendPasswordResetEmail(this.auth, email);
   }
 
   async signOut(): Promise<void> {

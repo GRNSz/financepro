@@ -38,6 +38,13 @@
       }
     </div>
 
+    @if (mode() === 'signin') {
+      <button type="button" class="link forgot" data-test="forgot" (click)="forgotPassword()">Esqueci minha senha</button>
+    }
+    @if (resetMessage()) {
+      <p class="info" role="status" data-test="reset-message">{{ resetMessage() }}</p>
+    }
+
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
     }

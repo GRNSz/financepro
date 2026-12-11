@@ -38,6 +38,27 @@ describe('AccountsComponent', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('limite de contas do plano grátis');
   });
 
+  it('lists archived accounts and restores one', async () => {
+    const updateAccount = vi.fn(async () => ({}));
+    const listAccounts = vi.fn(async (includeArchived?: boolean) => includeArchived ? [{ id: 'a1', name: 'Carteira', archived: false }, { id: 'old', name: 'Velha', initialBalanceCents: 0, archived: true }] : [{ id: 'a1', name: 'Carteira', archived: false }]);
+    const { fixture, el } = setup({ updateAccount, listAccounts });
+    await settle(fixture);
+    expect(el.querySelector('[data-test="archived-list"]')?.textContent).toContain('Velha');
+    el.querySelector<HTMLButtonElement>('[data-restore="old"]')!.click();
+    await settle(fixture);
+    expect(updateAccount).toHaveBeenCalledWith('old', { archived: false });
+  });
+
+  it('explains the plan limit when restoring is not possible', async () => {
+    const updateAccount = vi.fn(async () => { throw new ApiError(403, 'LIMIT_ACCOUNTS', 'x'); });
+    const listAccounts = vi.fn(async (includeArchived?: boolean) => includeArchived ? [{ id: 'old', name: 'Velha', initialBalanceCents: 0, archived: true }] : []);
+    const { fixture, el } = setup({ updateAccount, listAccounts });
+    await settle(fixture);
+    el.querySelector<HTMLButtonElement>('[data-restore="old"]')!.click();
+    await settle(fixture);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('limite de contas do plano grátis');
+  });
+
   it('archives an account after confirmation', async () => {
     const archive = vi.fn(async () => undefined);
     const { fixture, el } = setup({ archiveAccount: archive, listAccounts: vi.fn(async () => []) });

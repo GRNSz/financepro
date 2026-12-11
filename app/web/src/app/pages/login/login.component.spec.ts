@@ -10,6 +10,7 @@ function setup(overrides: Partial<Record<keyof AuthService, unknown>> = {}) {
     signInWithGoogle: vi.fn(async () => undefined),
     signInWithEmail: vi.fn(async () => undefined),
     signUpWithEmail: vi.fn(async () => undefined),
+    sendPasswordReset: vi.fn(async () => undefined),
     ...overrides,
   };
   TestBed.configureTestingModule({
@@ -81,6 +82,32 @@ describe('LoginComponent', () => {
     el.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(auth.signUpWithEmail).toHaveBeenCalledWith('ana@exemplo.com', '123456');
+  });
+
+  it('password reset asks for the email first when it is empty or invalid', async () => {
+    const { fixture, el, auth } = setup();
+    el.querySelector<HTMLButtonElement>('[data-test="forgot"]')!.click();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Digite seu e-mail');
+    expect(auth.sendPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('password reset sends the link and shows a message that does not reveal whether the account exists', async () => {
+    const ok = setup();
+    ok.type('#email', 'ana@exemplo.com');
+    ok.el.querySelector<HTMLButtonElement>('[data-test="forgot"]')!.click();
+    await ok.fixture.whenStable();
+    ok.fixture.detectChanges();
+    expect(ok.auth.sendPasswordReset).toHaveBeenCalledWith('ana@exemplo.com');
+    const msg = ok.el.querySelector('[data-test="reset-message"]')?.textContent;
+    expect(msg).toContain('Se houver uma conta com esse e-mail');
+    TestBed.resetTestingModule();
+    const fail = setup({ sendPasswordReset: vi.fn(async () => { throw { code: 'auth/user-not-found' }; }) });
+    fail.type('#email', 'ninguem@exemplo.com');
+    fail.el.querySelector<HTMLButtonElement>('[data-test="forgot"]')!.click();
+    await fail.fixture.whenStable();
+    fail.fixture.detectChanges();
+    expect(fail.el.querySelector('[data-test="reset-message"]')?.textContent).toBe(msg);
   });
 
   it('signs in with Google and navigates home', async () => {
