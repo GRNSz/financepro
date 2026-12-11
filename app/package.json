@@ -1,0 +1,11 @@
+{
+  "name": "financepro-v2",
+  "private": true,
+  "scripts": {
+    "emulators": "firebase emulators:start --only firestore --project demo-financepro",
+    "test:api:e2e": "firebase emulators:exec --only firestore --project demo-financepro \"npm --prefix api run test:e2e\""
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.39.0"
+  }
+}

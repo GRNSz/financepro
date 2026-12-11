@@ -4,10 +4,11 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { EntitlementModule } from './entitlement/entitlement.module.js';
 import { FirebaseModule } from './firebase/firebase.module.js';
 import { FirebaseAuthGuard } from './auth/firebase-auth.guard.js';
+import { MeModule } from './me/me.module.js';
 import { HealthController } from './health/health.controller.js';
 
 @Module({
-  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]), FirebaseModule, EntitlementModule],
+  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]), FirebaseModule, EntitlementModule, MeModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

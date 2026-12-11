@@ -24,7 +24,7 @@ export class FirebaseAuthGuard implements CanActivate {
 
     try {
       const decoded = await this.firebase.auth().verifyIdToken(match[1], true);
-      req.user = { uid: decoded.uid, email: decoded.email };
+      req.user = { uid: decoded.uid, email: decoded.email, name: decoded.name };
       return true;
     } catch {
       throw new UnauthorizedException();
